@@ -3,7 +3,6 @@ from typing import Any, Final, Iterable, Optional, Self
 from nicegui import events, ui
 from nicegui.elements.interactive_image import InteractiveImage
 from nicegui.events import KeyEventArguments
-from PIL import Image
 
 from OTAnalytics.adapter_ui.abstract_canvas import TAG_SELECTED_SECTION, AbstractCanvas
 from OTAnalytics.adapter_ui.abstract_frame_canvas import AbstractFrameCanvas
@@ -17,6 +16,7 @@ from OTAnalytics.application.resources.resource_manager import (
 )
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import to_data_url
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.arrow import Arrow
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.circle import Circle
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.circle_resources import (
@@ -157,7 +157,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._viewmodel = viewmodel
         self._resource_manager = resource_manager
         self._background_image: Optional[InteractiveImage] = None
-        self._current_image: Optional[Image.Image] = None
+        self._current_image: Optional[str] = None
         self._current_sections = self._viewmodel.get_all_sections()
         self._new_sections = self._current_sections
         self._introduce_to_viewmodel()
@@ -187,7 +187,8 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._viewmodel.set_treeview_files(self)
 
     def add_preview_image(self) -> None:
-        self._current_image = self._resource_manager.get_image(CanvasKeys.IMAGE_DEFAULT)
+        preview = self._resource_manager.get_image(CanvasKeys.IMAGE_DEFAULT)
+        self._current_image = to_data_url(preview) if preview else None
 
     def build(self) -> Self:
         self._background_image = ui.interactive_image(
@@ -548,7 +549,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self._on_release(svg_event_to_point(e))
 
     def update_background(self, image: TrackImage) -> None:
-        self._current_image = image.as_image()
+        self._current_image = to_data_url(image.as_image())
         self._change_image()
 
     def _change_image(self) -> None:

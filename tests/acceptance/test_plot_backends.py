@@ -8,6 +8,9 @@ from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend imp
     ENV_PLOT_BACKEND,
     PlotBackend,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import (
+    JPEG_DATA_URL_PREFIX,
+)
 from tests.acceptance.conftest import (
     TRACK_LOADING_TIMEOUT_MS,
     NiceGUITestServer,
@@ -28,7 +31,6 @@ playwright = pytest.importorskip(
     "playwright.sync_api", reason="pytest-playwright is required for this test"
 )
 
-PNG_DATA_URL = "data:image/png;base64,"
 IMAGE_SELECTOR = "img"
 TRACK_DISPLAY_TIMEOUT_SECONDS = TRACK_LOADING_TIMEOUT_MS / 1000
 
@@ -63,7 +65,7 @@ def test_display_all_tracks_with_array_backend(
     3. Enable "Show all tracks" layer
 
     Expected Results:
-    - The canvas shows the video frame as PNG image like with matplotlib
+    - The canvas shows the video frame as JPEG image like with matplotlib
     - The canvas image changes once the tracks layer is enabled
     """
     load_main_page(page, external_app_with_backend)
@@ -83,6 +85,8 @@ def test_display_all_tracks_with_array_backend(
         page, canvas, screenshot_before_tracks, timeout=TRACK_DISPLAY_TIMEOUT_SECONDS
     )
     source_with_tracks = image.get_attribute("src")
-    assert source_before_tracks and source_before_tracks.startswith(PNG_DATA_URL)
-    assert source_with_tracks and source_with_tracks.startswith(PNG_DATA_URL)
+    assert source_before_tracks and source_before_tracks.startswith(
+        JPEG_DATA_URL_PREFIX
+    )
+    assert source_with_tracks and source_with_tracks.startswith(JPEG_DATA_URL_PREFIX)
     assert source_with_tracks != source_before_tracks

@@ -23,6 +23,10 @@ from OTAnalytics.application.resources.resource_manager import (
 from OTAnalytics.domain.geometry import Coordinate
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import (
+    JPEG_DATA_URL_PREFIX,
+    to_data_url,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.circle import Circle
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line import Line
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.polygon import Polygon
@@ -43,6 +47,8 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form i
     CanvasForm,
     circle_to_coordinates,
 )
+
+OPAQUE_FRAME = Image.new("RGBA", (4, 3), (10, 20, 30, 255))
 
 
 @pytest.fixture
@@ -918,12 +924,11 @@ class TestCanvasFormImageHandling:
         # Test updating background by directly calling the canvas form method
         # This is more realistic than creating artificial buttons
         mock_track_image = Mock(spec=TrackImage)
-        mock_pil_image = Mock(spec=Image.Image)
-        mock_track_image.as_image.return_value = mock_pil_image
+        mock_track_image.as_image.return_value = OPAQUE_FRAME
         canvas_form.update_background(mock_track_image)
 
         # Assert background was updated
-        assert canvas_form._current_image == mock_pil_image
+        assert canvas_form._current_image == to_data_url(OPAQUE_FRAME)
 
         # Test clearing image by directly calling the canvas form method
         canvas_form.clear_image()
@@ -931,6 +936,21 @@ class TestCanvasFormImageHandling:
         # Assert image was cleared - the interactive image should be called with empty string # noqa
         # Since we're using a real interactive image, we can't easily mock it here
         # But we can verify the method was called without error
+
+    @patch(
+        "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
+    )
+    def test_build_sends_preview_image_as_jpeg(
+        self, mock_ui: Any, mock_viewmodel: Mock, mock_resource_manager: Mock
+    ) -> None:
+        preview = Image.new("RGBA", (4, 3), (10, 20, 30, 200))
+        mock_resource_manager.get_image.return_value = preview
+
+        setup_canvas_form_with_mocks(mock_ui, mock_viewmodel, mock_resource_manager)
+
+        mock_ui.interactive_image.return_value.set_source.assert_called_once_with(
+            to_data_url(preview)
+        )
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -944,17 +964,16 @@ class TestCanvasFormImageHandling:
         )
 
         mock_track_image = Mock(spec=TrackImage)
-        mock_pil_image = Mock(spec=Image.Image)
-        mock_track_image.as_image.return_value = mock_pil_image
+        mock_track_image.as_image.return_value = OPAQUE_FRAME
 
         # Act
         canvas_form.update_background(mock_track_image)
 
         # Assert
-        assert canvas_form._current_image == mock_pil_image
-        mock_ui.interactive_image.return_value.set_source.assert_called_with(
-            mock_pil_image
-        )
+        source = to_data_url(OPAQUE_FRAME)
+        assert source.startswith(JPEG_DATA_URL_PREFIX)
+        assert canvas_form._current_image == source
+        mock_ui.interactive_image.return_value.set_source.assert_called_with(source)
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
