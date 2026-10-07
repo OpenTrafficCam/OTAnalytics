@@ -58,8 +58,11 @@ YieldFixture = Generator[T, None, None]
 class NiceGUITestServer:
     """Helper class to manage NiceGUI test server for acceptance tests."""
 
-    def __init__(self, port: int = DEFAULT_PORT):
+    def __init__(
+        self, port: int = DEFAULT_PORT, environment: dict[str, str] | None = None
+    ):
         self.port = port
+        self.environment = environment
         self.process: subprocess.Popen | None = None
         self.base_url = f"http://{DEFAULT_HOSTNAME}:{port}"
 
@@ -78,7 +81,7 @@ class NiceGUITestServer:
                 "--file-picker-directory",
                 file_picker_directory(),
             ],
-            env=local_filesystem_environment(),
+            env=self.environment or local_filesystem_environment(),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
