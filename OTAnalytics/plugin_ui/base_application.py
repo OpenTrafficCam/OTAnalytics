@@ -290,8 +290,14 @@ from OTAnalytics.plugin_parser.track_statistics_export import (
     SimpleTrackStatisticsExporterFactory,
 )
 from OTAnalytics.plugin_progress.lazy_tqdm_progressbar import LazyTqdmBuilder
+from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend import (
+    PlotBackend,
+    create_track_plotter_factory,
+    plot_backend_from_env,
+)
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     TrackImageFactory,
+    TrackPlotterFactory,
 )
 from OTAnalytics.plugin_track_export.csv.track_dataset_writer import (
     create_default_track_dataset_csv_writer,
@@ -711,6 +717,21 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         raise NotImplementedError
 
     @cached_property
+    def plot_backend(self) -> PlotBackend:
+        """Backend rendering the track layers.
+
+        Override this property in an application starter to choose another backend.
+        The environment variable OTA_PLOT_BACKEND overrides the choice.
+        """
+        return plot_backend_from_env(default=PlotBackend.MATPLOTLIB)
+
+    @cached_property
+    def track_plotter_factory(self) -> TrackPlotterFactory:
+        return create_track_plotter_factory(
+            self.plot_backend, self.track_image_factory, self.track_view_state
+        )
+
+    @cached_property
     def videos_metadata(self) -> VideosMetadata:
         return create_videos_metadata()
 
@@ -819,6 +840,7 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.track_image_factory,
             self.track_id_set_factory,
             self.current_orthophoto_image.get,
+            track_plotter_factory=self.track_plotter_factory,
         )
 
     @cached_property
