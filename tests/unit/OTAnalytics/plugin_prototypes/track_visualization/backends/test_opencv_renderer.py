@@ -201,6 +201,21 @@ class TestOpenCvRenderer:
         assert not covered(image)[45:56, 45:56].any()
         assert_anti_aliased(image[10, 50], GREEN)
 
+    def test_render_polylines_in_category_order(self) -> None:
+        """Tracks of a later category lie on top, whatever the order of the tracks."""
+        image = render(
+            polylines(
+                [[10, 40], [90, 40], [50, 10], [50, 70], [10, 20], [90, 20]],
+                [0, 2, 4],
+                [1, 0, 1],
+            )
+        )
+
+        crossing_green, crossing_red = image[40, 50, 1], image[40, 50, 0]
+        assert crossing_green > MOSTLY_COVERED > crossing_red
+        assert image[20, 50, 1] > MOSTLY_COVERED > image[20, 50, 0]
+        assert_anti_aliased(image[60, 50], RED)
+
     def test_render_closed_polyline(self) -> None:
         image = render(
             polylines([[10, 10], [50, 10], [50, 50], [10, 50]], [0], [0], closed=True)
