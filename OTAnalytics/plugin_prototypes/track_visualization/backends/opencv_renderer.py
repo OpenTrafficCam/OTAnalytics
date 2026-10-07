@@ -5,7 +5,9 @@ import cv2
 import numpy
 from numpy import ndarray
 
-from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import paint
+from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import (
+    PremultipliedCanvas,
+)
 from OTAnalytics.plugin_prototypes.track_visualization.backends.scene import (
     MarkerLayer,
     PolylineLayer,
@@ -13,7 +15,6 @@ from OTAnalytics.plugin_prototypes.track_visualization.backends.scene import (
     Scene,
     Symbol,
     Viewport,
-    empty_image,
 )
 
 COVERED = 255
@@ -73,24 +74,32 @@ class OpenCvRenderer(RasterRenderer):
     coordinates are set in a mask, the mask is dilated with a kernel shaped like the
     symbol and the covered pixels are colored. Polylines of a category are drawn with
     a single anti-aliased `cv2.polylines` call into a coverage mask.
+
+    The coverage masks are composed in category order on a premultiplied canvas,
+    which rounds to uint8 only once.
     """
 
     def render(
         self, scene: Scene, viewport: Viewport, width: int, height: int
     ) -> ndarray:
-        image = empty_image(width, height)
+        canvas = PremultipliedCanvas(width, height)
         for polylines in scene.polylines:
-            self._draw_polylines(image, scene, polylines, viewport)
+            self._draw_polylines(canvas, scene, polylines, viewport, width, height)
         for markers in scene.markers:
-            self._draw_markers(image, scene, markers, viewport)
-        return image
+            self._draw_markers(canvas, scene, markers, viewport, width, height)
+        return canvas.to_image()
 
     def _draw_markers(
-        self, image: ndarray, scene: Scene, markers: MarkerLayer, viewport: Viewport
+        self,
+        canvas: PremultipliedCanvas,
+        scene: Scene,
+        markers: MarkerLayer,
+        viewport: Viewport,
+        width: int,
+        height: int,
     ) -> None:
         if len(markers) == 0:
             return
-        height, width = image.shape[:2]
         radius = max(1, round(markers.size / 2))
         kernel = symbol_kernel(markers.symbol, radius)
         pixels = numpy.rint(viewport.to_output(markers.xy, width, height)).astype(
@@ -111,18 +120,19 @@ class OpenCvRenderer(RasterRenderer):
             mask = numpy.zeros((bottom - top, right - left), dtype=numpy.uint8)
             mask[selected[:, 1] - top, selected[:, 0] - left] = COVERED
             stamped = cv2.dilate(mask, kernel)
-            self._paint_region(image, stamped, left, top, scene.colors[category])
+            canvas.paint(stamped, left, top, scene.colors[category])
 
     def _draw_polylines(
         self,
-        image: ndarray,
+        canvas: PremultipliedCanvas,
         scene: Scene,
         polylines: PolylineLayer,
         viewport: Viewport,
+        width: int,
+        height: int,
     ) -> None:
         if len(polylines) == 0:
             return
-        height, width = image.shape[:2]
         fixed_point = numpy.rint(
             viewport.to_output(polylines.xy, width, height) * SUBPIXEL_SCALE
         ).astype(numpy.int64)
@@ -152,7 +162,7 @@ class OpenCvRenderer(RasterRenderer):
                 lineType=cv2.LINE_AA,
                 shift=SUBPIXEL_BITS,
             )
-            self._paint_region(image, mask, left, top, scene.colors[category])
+            canvas.paint(mask, int(left), int(top), scene.colors[category])
 
     @staticmethod
     def _split(points: ndarray, lengths: ndarray) -> Sequence[ndarray]:
@@ -165,23 +175,3 @@ class OpenCvRenderer(RasterRenderer):
             # OpenCV accepts a 3d array as sequence of 2d arrays.
             return cast(Sequence[ndarray], points.reshape(len(lengths), lengths[0], 2))
         return numpy.split(points.reshape(-1, 1, 2), numpy.cumsum(lengths)[:-1])
-
-    @staticmethod
-    def _paint_region(
-        image: ndarray, coverage: ndarray, left: int, top: int, color: ndarray
-    ) -> None:
-        """Paint a coverage mask whose upper left corner lies at (left, top).
-
-        Parts of the mask outside of the image are ignored.
-        """
-        height, width = image.shape[:2]
-        mask_height, mask_width = coverage.shape
-        x0, y0 = max(left, 0), max(top, 0)
-        x1, y1 = min(left + mask_width, width), min(top + mask_height, height)
-        if x1 <= x0 or y1 <= y0:
-            return
-        paint(
-            image[y0:y1, x0:x1],
-            coverage[y0 - top : y1 - top, x0 - left : x1 - left],
-            color,
-        )
