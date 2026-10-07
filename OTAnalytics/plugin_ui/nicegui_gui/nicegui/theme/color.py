@@ -1,5 +1,8 @@
 from enum import StrEnum
 
+"""Green of the OpenTrafficCam brand, the primary color of the theme."""
+OTC_GREEN = "#415841"
+
 
 class ColorTheme(StrEnum):
     PRIMARY = "primary"

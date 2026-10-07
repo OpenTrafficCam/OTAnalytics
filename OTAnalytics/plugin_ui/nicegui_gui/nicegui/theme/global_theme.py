@@ -3,11 +3,13 @@ from typing import Generator
 
 from nicegui import ui
 
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.theme.color import OTC_GREEN
+
 
 @contextmanager
 def global_theme() -> Generator[None, None, None]:
     ui.colors(
-        primary="#415841",
+        primary=OTC_GREEN,
         secondary="#97D5E0",
         accent="#70A9A1",
         background="#F5F5F5",
