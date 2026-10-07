@@ -112,10 +112,9 @@ def finite_coordinates(data: DataFrame) -> DataFrame:
 class TrackGeometrySceneBuilder(SceneBuilder):
     """One polyline per track, like `TrackGeometryPlotter`."""
 
-    def __init__(self, alpha: float, thickness: float, enable_legend: bool) -> None:
+    def __init__(self, alpha: float, thickness: float) -> None:
         self._alpha = alpha
         self._thickness = thickness
-        self._enable_legend = enable_legend
 
     def build(self, data: DataFrame, color_palette: Mapping[str, str]) -> Scene:
         if data.is_empty():
@@ -135,7 +134,6 @@ class TrackGeometrySceneBuilder(SceneBuilder):
             labels=labels,
             colors=colors,
             polylines=(polylines,),
-            legend=self._enable_legend,
         )
 
 

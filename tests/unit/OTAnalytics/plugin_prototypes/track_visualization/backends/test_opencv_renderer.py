@@ -105,7 +105,7 @@ class TestOpenCvRenderer:
 
     def test_render_random_walk_tracks(self, tracks: DataFrame) -> None:
         builders = [
-            TrackGeometrySceneBuilder(alpha=0.5, thickness=1, enable_legend=True),
+            TrackGeometrySceneBuilder(alpha=0.5, thickness=1),
             TrackStartEndPointSceneBuilder(alpha=1, size=5),
             PointSceneBuilder(alpha=0.7, size=8, symbol=Symbol.CIRCLE),
             BoundingBoxSceneBuilder(alpha=0.7, thickness=2),
@@ -218,17 +218,6 @@ class TestOpenCvRenderer:
         image = render(markers([[10, 10]], [2]))
 
         assert image[10, 10].tolist() == HALF_BLUE
-
-    def test_render_legend(self) -> None:
-        scene = Scene(labels=LABELS, colors=COLORS, legend=True)
-
-        image = OpenCvRenderer().render(
-            scene, Viewport.full(IMAGE_WIDTH, IMAGE_HEIGHT), IMAGE_WIDTH, IMAGE_HEIGHT
-        )
-
-        upper_right = covered(image)[: IMAGE_HEIGHT // 2, IMAGE_WIDTH // 2 :]
-        assert upper_right.any()
-        assert covered(image).sum() == upper_right.sum()
 
     def test_background_unchanged_where_nothing_is_drawn(self) -> None:
         rng = numpy.random.default_rng(0)

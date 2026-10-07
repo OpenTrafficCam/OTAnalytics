@@ -6,9 +6,6 @@ import numpy
 from numpy import ndarray
 
 from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import paint
-from OTAnalytics.plugin_prototypes.track_visualization.backends.legend import (
-    draw_legend,
-)
 from OTAnalytics.plugin_prototypes.track_visualization.backends.scene import (
     MarkerLayer,
     PolylineLayer,
@@ -86,8 +83,6 @@ class OpenCvRenderer(RasterRenderer):
             self._draw_polylines(image, scene, polylines, viewport)
         for markers in scene.markers:
             self._draw_markers(image, scene, markers, viewport)
-        if scene.legend:
-            draw_legend(image, scene.labels, scene.colors)
         return image
 
     def _draw_markers(

@@ -71,6 +71,9 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
 
     Sizes given in points, as used by matplotlib, are converted into pixels with the
     resolution of the matplotlib plotters, so that all backends look alike.
+
+    The plotters never draw a legend: the ui shows it outside of the image.
+    `enable_legend` is therefore ignored.
     """
 
     def __init__(
@@ -91,7 +94,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
             TrackGeometrySceneBuilder(
                 alpha=alpha,
                 thickness=points_to_pixels(LINEWIDTH_TRACK, DPI),
-                enable_legend=enable_legend,
             ),
             color_palette_provider,
         )

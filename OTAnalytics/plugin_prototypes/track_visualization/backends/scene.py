@@ -142,7 +142,6 @@ class Scene:
             channel holds the transparency of the layer.
         markers (tuple[MarkerLayer, ...]): markers to draw on top of the polylines.
         polylines (tuple[PolylineLayer, ...]): polylines to draw.
-        legend (bool): whether to draw a legend of all categories.
     """
 
     labels: tuple[str, ...] = ()
@@ -151,7 +150,6 @@ class Scene:
     )
     markers: tuple[MarkerLayer, ...] = ()
     polylines: tuple[PolylineLayer, ...] = ()
-    legend: bool = False
 
     def is_empty(self) -> bool:
         return not any(len(layer) for layer in self.markers) and not any(

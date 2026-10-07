@@ -25,14 +25,11 @@ BLACK = [0, 0, 0, 255]
 
 class TestTrackGeometrySceneBuilder:
     def test_build_one_polyline_per_track(self, tracks: DataFrame) -> None:
-        builder = TrackGeometrySceneBuilder(
-            alpha=0.5, thickness=1.5, enable_legend=True
-        )
+        builder = TrackGeometrySceneBuilder(alpha=0.5, thickness=1.5)
 
         scene = builder.build(tracks, COLOR_PALETTE)
 
         assert scene.labels == tuple(CATEGORIES)
-        assert scene.legend
         (polylines,) = scene.polylines
         assert polylines.xy.dtype == numpy.float32
         assert polylines.xy.flags.c_contiguous
@@ -47,7 +44,7 @@ class TestTrackGeometrySceneBuilder:
 
     def test_build_colors_with_alpha(self) -> None:
         data = detections([("1", "car", 0, 0), ("1", "car", 1, 1)])
-        builder = TrackGeometrySceneBuilder(alpha=0.5, thickness=1, enable_legend=False)
+        builder = TrackGeometrySceneBuilder(alpha=0.5, thickness=1)
 
         scene = builder.build(data, COLOR_PALETTE)
 
@@ -56,7 +53,7 @@ class TestTrackGeometrySceneBuilder:
 
     def test_build_unknown_classification_in_default_color(self) -> None:
         data = detections([("1", "unknown", 0, 0)])
-        builder = TrackGeometrySceneBuilder(alpha=1, thickness=1, enable_legend=False)
+        builder = TrackGeometrySceneBuilder(alpha=1, thickness=1)
 
         scene = builder.build(data, COLOR_PALETTE)
 
@@ -66,7 +63,7 @@ class TestTrackGeometrySceneBuilder:
         data = detections(
             [("1", "car", 0, 0), ("1", "car", float("nan"), 1), ("1", "car", 2, 2)]
         )
-        builder = TrackGeometrySceneBuilder(alpha=1, thickness=1, enable_legend=False)
+        builder = TrackGeometrySceneBuilder(alpha=1, thickness=1)
 
         scene = builder.build(data, COLOR_PALETTE)
 
@@ -131,7 +128,7 @@ class TestBoundingBoxSceneBuilder:
 @pytest.mark.parametrize(
     "builder",
     [
-        TrackGeometrySceneBuilder(alpha=1, thickness=1, enable_legend=True),
+        TrackGeometrySceneBuilder(alpha=1, thickness=1),
         TrackStartEndPointSceneBuilder(alpha=1, size=5),
         PointSceneBuilder(alpha=1, size=5, symbol=Symbol.CIRCLE),
         BoundingBoxSceneBuilder(alpha=1, thickness=1),
