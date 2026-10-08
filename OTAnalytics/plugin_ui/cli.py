@@ -27,6 +27,10 @@ from OTAnalytics.application.use_cases.export_events import (
     EventListExporterProvider,
 )
 from OTAnalytics.application.use_cases.flow_repository import AddFlow
+from OTAnalytics.application.use_cases.load_track_files import (
+    PARSING_DESCRIPTION,
+    PARSING_UNIT,
+)
 from OTAnalytics.application.use_cases.road_user_assignment_export import (
     ExportRoadUserAssignments,
     ExportSpecification,
@@ -476,17 +480,31 @@ class OTAnalyticsBulkCli(OTAnalyticsCli):
         logger().info("Event list created.")
 
     async def _parse_tracks(self, input_source: OttrkFileInputSource) -> None:
+        """Parse all track files in one step and add their tracks at once.
+
+        Adding the tracks of each file on its own would merge them with all tracks
+        added before, which grows quadratically with the number of files.
+        """
         track_files = []
         async for track_file in input_source.produce():
             track_files.append(track_file)
+        if not track_files:
+            return
 
-        for track_file in self._progressbar(track_files, "Parsed track files", "files"):
-            parse_result = self._track_parser.parse(track_file)
-            self._add_all_tracks(parse_result.tracks)
+        progress = self._progressbar.start(
+            PARSING_DESCRIPTION, PARSING_UNIT, len(track_files)
+        )
+        try:
+            parse_result = self._track_parser.parse_files(track_files)
+        finally:
+            progress.close()
+        self._add_all_tracks(parse_result.tracks)
+        for detection_metadata in parse_result.detections_metadata:
             self._tracks_metadata.update_detection_classes(
-                parse_result.detection_metadata.detection_classes
+                detection_metadata.detection_classes
             )
-            self._videos_metadata.update(parse_result.video_metadata)
+        for video_metadata in parse_result.videos_metadata:
+            self._videos_metadata.update(video_metadata)
 
 
 class OTAnalyticsStreamCli(OTAnalyticsCli):

@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from shutil import copy2, rmtree
 from typing import Any, AsyncIterator
-from unittest.mock import AsyncMock, Mock, PropertyMock, patch
+from unittest.mock import AsyncMock, Mock, PropertyMock, call, patch
 
 import pytest
 
@@ -38,9 +38,14 @@ from OTAnalytics.application.parser.cli_parser import (
 )
 from OTAnalytics.application.parser.config_parser import ConfigParser
 from OTAnalytics.application.parser.flow_parser import FlowParser
-from OTAnalytics.application.parser.track_parser import TrackParser
+from OTAnalytics.application.parser.track_parser import (
+    DetectionMetadata,
+    TrackParser,
+    TracksParseResult,
+)
 from OTAnalytics.application.run_configuration import RunConfiguration
 from OTAnalytics.application.state import TracksMetadata, VideosMetadata
+from OTAnalytics.application.track_input_source import OttrkFileInputSource
 from OTAnalytics.application.use_cases.apply_cli_cuts import ApplyCliCuts
 from OTAnalytics.application.use_cases.assignment_repository import (
     GetRoadUserAssignments,
@@ -109,7 +114,9 @@ from OTAnalytics.domain.orthophoto import OrthophotoRequired
 from OTAnalytics.domain.progress import NoProgressbarBuilder
 from OTAnalytics.domain.section import SectionId, SectionRepository, SectionType
 from OTAnalytics.domain.track import TrackId
+from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
 from OTAnalytics.domain.track_repository import TrackRepository
+from OTAnalytics.domain.video import VideoMetadata
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
 from OTAnalytics.plugin_datastore.python_track_store import (
     ByMaxConfidence,
@@ -959,6 +966,59 @@ class TestOTAnalyticsCli:
         assert expected_counts_file.exists()
 
     @pytest.mark.asyncio
+    async def test_bulk_parses_all_track_files_in_one_step(
+        self, mock_cli_bulk_dependencies: dict[str, Mock], mock_flow_parser: FlowParser
+    ) -> None:
+        """Parsing the files at once avoids merging the tracks of each file."""
+        files = [Path("first.ottrk"), Path("second.ottrk")]
+        car, bicyclist = frozenset(["car"]), frozenset(["bicyclist"])
+        first_video, second_video = Mock(spec=VideoMetadata), Mock(spec=VideoMetadata)
+        parse_result = TracksParseResult(
+            tracks=Mock(spec=TrackDataset),
+            detections_metadata=[DetectionMetadata(car), DetectionMetadata(bicyclist)],
+            videos_metadata=[first_video, second_video],
+        )
+        track_parser = mock_cli_bulk_dependencies[self.TRACK_PARSER]
+        track_parser.parse_files.return_value = parse_result
+        run_config = create_run_config(mock_flow_parser, cli_mode=CliMode.BULK)
+        cli = OTAnalyticsBulkCli(run_config, **mock_cli_bulk_dependencies)
+
+        await cli._parse_tracks(input_source_of(files))
+
+        track_parser.parse_files.assert_called_once_with(files)
+        track_parser.parse.assert_not_called()
+        mock_cli_bulk_dependencies[self.ADD_ALL_TRACKS].assert_called_once_with(
+            parse_result.tracks
+        )
+        tracks_metadata = mock_cli_bulk_dependencies[self.TRACKS_METADATA]
+        assert tracks_metadata.update_detection_classes.call_args_list == [
+            call(car),
+            call(bicyclist),
+        ]
+        videos_metadata = mock_cli_bulk_dependencies[self.VIDEOS_METADATA]
+        assert videos_metadata.update.call_args_list == [
+            call(first_video),
+            call(second_video),
+        ]
+        progressbar = mock_cli_bulk_dependencies[self.PROGRESSBAR]
+        progressbar.start.assert_called_once_with(
+            "Parsing track files", "files", len(files)
+        )
+        progressbar.start.return_value.close.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_bulk_parses_nothing_without_track_files(
+        self, mock_cli_bulk_dependencies: dict[str, Mock], mock_flow_parser: FlowParser
+    ) -> None:
+        run_config = create_run_config(mock_flow_parser, cli_mode=CliMode.BULK)
+        cli = OTAnalyticsBulkCli(run_config, **mock_cli_bulk_dependencies)
+
+        await cli._parse_tracks(input_source_of([]))
+
+        mock_cli_bulk_dependencies[self.TRACK_PARSER].parse_files.assert_not_called()
+        mock_cli_bulk_dependencies[self.ADD_ALL_TRACKS].assert_not_called()
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "mode",
         [CliMode.STREAM, CliMode.BULK],
@@ -1370,3 +1430,15 @@ class TestOTAnalyticsCli:
             dependencies[self.APPLY_CLI_CUTS].apply.assert_called_once_with(
                 sections, preserve_cutting_sections=True
             )
+
+
+def input_source_of(files: list[Path]) -> OttrkFileInputSource:
+    """Input source producing the given files in the given order."""
+
+    async def produce() -> AsyncIterator[Path]:
+        for file in files:
+            yield file
+
+    input_source = Mock(spec=OttrkFileInputSource)
+    input_source.produce = produce
+    return input_source
