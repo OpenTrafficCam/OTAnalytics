@@ -4,6 +4,7 @@ Tests for the FeathersParser module.
 
 import json
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -38,7 +39,7 @@ from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store imp
     PolarsTrackGeometryDataset,
 )
 from OTAnalytics.plugin_parser import ottrk_dataformat as ottrk
-from OTAnalytics.plugin_parser.feathers_parser import FeathersParser
+from OTAnalytics.plugin_parser.feathers_parser import FeatherContent, FeathersParser
 
 GEOREF_METADATA = GeoreferenceMetadata(
     geo_min_x=449199.0,
@@ -486,6 +487,44 @@ class TestFeathersParserParseFiles:
         assert len(parse_result.detections_metadata) == 3
         assert len(parse_result.videos_metadata) == 3
 
+    def test_parse_files_reads_the_files_in_parallel(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        """Each read waits for the other one, which only works if both run at once."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[1, 1])
+        target = create_target()
+        both_reading = threading.Barrier(2, timeout=BARRIER_TIMEOUT_SECONDS)
+        read = FeathersParser._read
+
+        def read_together(parser: FeathersParser, file: Path) -> FeatherContent:
+            both_reading.wait()
+            return read(parser, file)
+
+        with patch.object(FeathersParser, "_read", autospec=True) as read_file:
+            read_file.side_effect = read_together
+            parse_result = target.parse_files(list(given.feather_files))
+
+        assert len(parse_result.tracks) == 2
+
+    def test_parse_files_keeps_the_metadata_in_file_order(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[1, 1, 1, 1])
+        target = create_target()
+
+        parse_result = target.parse_files(list(given.feather_files))
+
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(index) for index in range(4)
+        ]
+
+
+BARRIER_TIMEOUT_SECONDS = 2
+
+
+def video_name(index: int) -> str:
+    return f"video_{index}.mp4"
+
 
 @dataclass
 class GivenTracksInFiles:
@@ -496,18 +535,18 @@ def setup_tracks_in_files(
     test_data_tmp_dir: Path, tracks_per_file: list[int]
 ) -> GivenTracksInFiles:
     """Write feather files holding the given number of two detection tracks each."""
-    sidecar: dict[str, Any] = {
-        "detection_metadata": {"detection_classes": ["car", "truck"]},
-        "video_metadata": {
-            "path": "test_video.mp4",
-            "recorded_start_date": GIVEN_RECORDED_START_DATE,
-            "recorded_fps": 30.0,
-            "number_of_frames": 900,
-        },
-    }
     feather_paths: list[Path] = []
     next_track_id = 0
     for index, number_of_tracks in enumerate(tracks_per_file):
+        sidecar: dict[str, Any] = {
+            "detection_metadata": {"detection_classes": ["car", "truck"]},
+            "video_metadata": {
+                "path": video_name(index),
+                "recorded_start_date": GIVEN_RECORDED_START_DATE,
+                "recorded_fps": 30.0,
+                "number_of_frames": 900,
+            },
+        }
         rows = []
         for _ in range(number_of_tracks):
             next_track_id += 1

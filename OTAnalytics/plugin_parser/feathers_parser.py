@@ -5,6 +5,7 @@ This module provides a TrackParser implementation that reads track data from
 feather files and their accompanying metadata JSON files to create TrackParseResult.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -64,6 +65,9 @@ MISSING_GEO_COORDINATES_CRS = (
     " placed on the orthophoto. Export it again with a current OTFusion."
     " Nothing was loaded."
 )
+"""Maximum number of track files read at the same time. More threads brought no
+measurable gain when reading eight files on ten cores."""
+MAX_READING_THREADS = 8
 
 
 def place_on_orthophoto(
@@ -161,9 +165,10 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
     def _parse_files(self, files: list[Path]) -> TracksParseResult:
         """Parse all files in one step.
 
-        The DataFrames of all files are concatenated before the tracks are built,
-        so that the dataset is built once instead of once per file and again when
-        merging them. Like merging datasets, only the track columns are kept.
+        The files are read in parallel. Their DataFrames are concatenated before
+        the tracks are built, so that the dataset is built once instead of once
+        per file and again when merging them. Like merging datasets, only the
+        track columns are kept.
 
         Raises:
             FileNotFoundError: If a feather file or metadata file is not found
@@ -172,7 +177,7 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
             IncompatibleGeoreferenceMetadataError: If the files carry different
                 georeference metadata
         """
-        contents = [self._read(file) for file in files]
+        contents = self._read_all(files)
         geo_only_per_file = [content.is_geo_only for content in contents]
         _refuse_mixed_batch(geo_only_per_file)
         georeference_metadata = _common_georeference_metadata(contents)
@@ -183,6 +188,18 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
             [content.video_metadata for content in contents],
             geo_only_per_file,
         )
+
+    def _read_all(self, files: list[Path]) -> list["FeatherContent"]:
+        """Read the files in parallel, keeping their order.
+
+        Reading a feather file mostly decompresses it outside of the GIL, so
+        several files are read at the same time on several cores.
+        """
+        workers = min(len(files), MAX_READING_THREADS)
+        with ThreadPoolExecutor(
+            max_workers=workers, thread_name_prefix="read-tracks"
+        ) as pool:
+            return list(pool.map(self._read, files))
 
     def _read(self, file: Path) -> "FeatherContent":
         """Read a feather file and its metadata, without building tracks.
