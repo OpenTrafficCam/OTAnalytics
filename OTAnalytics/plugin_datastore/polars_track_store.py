@@ -352,19 +352,19 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
 
     @property
     def first_occurrence(self) -> datetime | None:
-        if not len(self):
+        if self._dataset.is_empty():
             return None
         return cast(datetime, self._dataset.get_column(track.OCCURRENCE).min())
 
     @property
     def last_occurrence(self) -> datetime | None:
-        if not len(self):
+        if self._dataset.is_empty():
             return None
         return cast(datetime, self._dataset.get_column(track.OCCURRENCE).max())
 
     @property
     def classifications(self) -> frozenset[str]:
-        if not len(self):
+        if self._dataset.is_empty():
             return frozenset()
         return frozenset(self._dataset.get_column(track.TRACK_CLASSIFICATION).unique())
 

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import polars as pl
 import pytest
@@ -583,6 +583,27 @@ class TestPolarsTrackDataset:
     ) -> None:
         dataset = PolarsTrackDataset(track_geometry_factory)
         assert dataset.classifications == frozenset()
+
+    def test_metadata_properties_do_not_count_tracks(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        """Counting the distinct track ids is costly, checking for rows is not."""
+        dataset = PolarsTrackDataset.from_list([car_track], track_geometry_factory)
+        empty = PolarsTrackDataset(track_geometry_factory)
+
+        with patch.object(
+            PolarsTrackDataset,
+            "__len__",
+            side_effect=AssertionError("must not count the tracks"),
+        ):
+            assert dataset.first_occurrence == car_track.first_detection.occurrence
+            assert dataset.last_occurrence == car_track.last_detection.occurrence
+            assert dataset.classifications == frozenset({car_track.classification})
+            assert empty.first_occurrence is None
+            assert empty.last_occurrence is None
+            assert empty.classifications == frozenset()
 
     def test_track_ids(
         self,
