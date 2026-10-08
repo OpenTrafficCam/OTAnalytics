@@ -547,6 +547,8 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         )
 
         if self._dataset.is_empty():
+            if self._is_built_alike(other):
+                return cast(PolarsTrackDataset, other)
             return PolarsTrackDataset.from_dataframe(
                 new_tracks,
                 self.track_geometry_factory,
@@ -608,6 +610,18 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             self.track_geometry_factory,
             updated_geometry_dataset,
             georeference_metadata=self._georeference_metadata,
+        )
+
+    def _is_built_alike(self, other: Iterable[Track]) -> bool:
+        """Whether `other` is a dataset as this one would build it from its data.
+
+        Such a dataset is sorted and classified already and can be used as it is,
+        e.g. the dataset of freshly parsed track files.
+        """
+        return (
+            isinstance(other, PolarsTrackDataset)
+            and other.track_geometry_factory == self.track_geometry_factory
+            and type(other.calculator) is type(self.calculator)
         )
 
     def __get_tracks(self, other: Iterable[Track]) -> pl.DataFrame:

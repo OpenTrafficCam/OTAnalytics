@@ -24,6 +24,7 @@ from OTAnalytics.plugin_datastore.polars_track_store import (
     GEO_COLUMNS,
     POLARS_TRACK_GEOMETRY_FACTORY,
     PolarsDetection,
+    PolarsTrackClassificationCalculator,
     PolarsTrackDataset,
     PolarsTrackSegmentDataset,
     _convert_tracks,
@@ -960,6 +961,66 @@ ALTERNATE_GEOREFERENCE_METADATA = GeoreferenceMetadata(
     padding=20,
     crs="EPSG:25833",
 )
+
+
+class OtherClassificationCalculator(PolarsTrackClassificationCalculator):
+    """Classifies every track by its first detection."""
+
+    def calculate(self, detections: pl.DataFrame) -> pl.DataFrame:
+        return (
+            detections.group_by(track.TRACK_ID)
+            .agg(pl.col(track.CLASSIFICATION).first())
+            .rename({track.CLASSIFICATION: track.TRACK_CLASSIFICATION})
+        )
+
+
+class TestPolarsTrackDatasetAddAllToEmpty:
+    def test_add_dataset_built_alike_reuses_it(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        """A parsed dataset is sorted and classified already, rebuilding it is waste."""
+        empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
+        incoming = PolarsTrackDataset.from_list([car_track], track_geometry_factory)
+
+        result = empty.add_all(incoming)
+
+        assert result is incoming
+
+    def test_add_dataset_of_other_geometry_factory_rebuilds_it(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
+        incoming = PolarsTrackDataset.from_list(
+            [car_track], PolarsTrackGeometryDataset.from_track_dataset
+        )
+
+        result = empty.add_all(incoming)
+
+        assert result is not incoming
+        assert result.track_geometry_factory == track_geometry_factory
+        assert result.get_data().equals(incoming.get_data())
+
+    def test_add_dataset_of_other_calculator_rebuilds_it(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
+        built = PolarsTrackDataset.from_list([car_track], track_geometry_factory)
+        incoming = PolarsTrackDataset(
+            track_geometry_factory,
+            built.get_data(),
+            calculator=OtherClassificationCalculator(),
+        )
+
+        result = empty.add_all(incoming)
+
+        assert result is not incoming
+        assert len(result) == 1
 
 
 class TestPolarsTrackDatasetAddAllGeoreferenceValidation:
