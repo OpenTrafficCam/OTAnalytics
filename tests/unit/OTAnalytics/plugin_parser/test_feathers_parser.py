@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 import pandas as pd
 import polars
 import pytest
+from polars.testing import assert_frame_equal
 from pytest import approx
 
 import OTAnalytics.plugin_parser.ottrk_dataformat as ottrk_format
@@ -444,6 +445,94 @@ class TestFeathersParser:
 
         with pytest.raises(IncompatibleGeoreferenceMetadataError):
             target.parse_files(list(given.feather_files))
+
+
+class TestFeathersParserParseFiles:
+    def test_parse_files_builds_one_dataset_of_all_files(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        """Merging the DataFrames first avoids a dataset per file and merging them."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[2, 3, 1])
+        target = create_target()
+
+        with patch.object(
+            PolarsTrackDataset,
+            "from_dataframe",
+            wraps=PolarsTrackDataset.from_dataframe,
+        ) as from_dataframe:
+            parse_result = target.parse_files(list(given.feather_files))
+
+        assert from_dataframe.call_count == 1
+        assert len(parse_result.tracks) == 6
+
+    def test_parse_files_equals_merging_the_files_parsed_one_by_one(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[2, 3, 1])
+        target = create_target()
+        one_by_one = PolarsTrackDataset.merge_all(
+            [
+                cast(PolarsTrackDataset, target.parse(file).tracks)
+                for file in given.feather_files
+            ]
+        )
+
+        parse_result = target.parse_files(list(given.feather_files))
+
+        tracks = cast(PolarsTrackDataset, parse_result.tracks)
+        assert_frame_equal(
+            tracks.get_data(), one_by_one.get_data(), check_column_order=False
+        )
+        assert len(parse_result.detections_metadata) == 3
+        assert len(parse_result.videos_metadata) == 3
+
+
+@dataclass
+class GivenTracksInFiles:
+    feather_files: tuple[Path, ...]
+
+
+def setup_tracks_in_files(
+    test_data_tmp_dir: Path, tracks_per_file: list[int]
+) -> GivenTracksInFiles:
+    """Write feather files holding the given number of two detection tracks each."""
+    sidecar: dict[str, Any] = {
+        "detection_metadata": {"detection_classes": ["car", "truck"]},
+        "video_metadata": {
+            "path": "test_video.mp4",
+            "recorded_start_date": GIVEN_RECORDED_START_DATE,
+            "recorded_fps": 30.0,
+            "number_of_frames": 900,
+        },
+    }
+    feather_paths: list[Path] = []
+    next_track_id = 0
+    for index, number_of_tracks in enumerate(tracks_per_file):
+        rows = []
+        for _ in range(number_of_tracks):
+            next_track_id += 1
+            for frame in (1, 2):
+                rows.append(
+                    {
+                        **SINGLE_ROW,
+                        track.TRACK_ID: str(next_track_id),
+                        track.ORIGINAL_TRACK_ID: str(next_track_id),
+                        track.CLASSIFICATION: "car" if next_track_id % 2 else "truck",
+                        track.TRACK_CLASSIFICATION: "car",
+                        track.FRAME: frame,
+                        track.X: 10.0 * next_track_id + frame,
+                        track.OCCURRENCE: datetime(2023, 1, 1, 10, 0, frame),
+                        # Written by the ottrk conversion, but no track column.
+                        ottrk.INPUT_FILE_PATH: f"tracks_{index}.ottrk",
+                    }
+                )
+        feather_path = test_data_tmp_dir / f"tracks_{index}.feather"
+        polars.DataFrame(rows).write_ipc(feather_path)
+        (test_data_tmp_dir / f"tracks_{index}_metadata.json").write_text(
+            json.dumps(sidecar)
+        )
+        feather_paths.append(feather_path)
+    return GivenTracksInFiles(feather_files=tuple(feather_paths))
 
 
 @dataclass

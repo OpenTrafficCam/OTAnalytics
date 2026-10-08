@@ -5,9 +5,10 @@ This module provides a TrackParser implementation that reads track data from
 feather files and their accompanying metadata JSON files to create TrackParseResult.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional, cast
+from typing import Optional
 
 import polars as pl
 
@@ -20,16 +21,21 @@ from OTAnalytics.application.parser.track_parser import (
     DetectionMetadata,
     TrackParser,
     TrackParseResult,
+    TracksParseResult,
 )
 from OTAnalytics.domain import track
 from OTAnalytics.domain.georeference import GeoreferenceMetadata, geo_to_pixel_transform
 from OTAnalytics.domain.orthophoto import MissingGeoCoordinatesCrs, MixedTrackFiles
-from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
+from OTAnalytics.domain.track_dataset.track_dataset import (
+    IncompatibleGeoreferenceMetadataError,
+    TrackDataset,
+)
 from OTAnalytics.domain.video import VideoMetadata
 from OTAnalytics.plugin_datastore.polars_track_store import (
     POLARS_TRACK_GEOMETRY_FACTORY,
     PolarsByMaxConfidence,
     PolarsTrackDataset,
+    concat_track_dataframes,
 )
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
@@ -142,6 +148,47 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
         Raises:
             FileNotFoundError: If the feather file or metadata file is not found
         """
+        content = self._read(file)
+        tracks = self._create_tracks(content.data, content.georeference_metadata)
+        return TrackParseResult(
+            tracks,
+            content.detection_metadata,
+            content.video_metadata,
+            geo_coordinates_crs=content.geo_coordinates_crs,
+            is_geo_only=content.is_geo_only,
+        )
+
+    def _parse_files(self, files: list[Path]) -> TracksParseResult:
+        """Parse all files in one step.
+
+        The DataFrames of all files are concatenated before the tracks are built,
+        so that the dataset is built once instead of once per file and again when
+        merging them. Like merging datasets, only the track columns are kept.
+
+        Raises:
+            FileNotFoundError: If a feather file or metadata file is not found
+            MixedTrackFiles: If geo-only files are loaded together with files
+                coming with their own video
+            IncompatibleGeoreferenceMetadataError: If the files carry different
+                georeference metadata
+        """
+        contents = [self._read(file) for file in files]
+        geo_only_per_file = [content.is_geo_only for content in contents]
+        _refuse_mixed_batch(geo_only_per_file)
+        georeference_metadata = _common_georeference_metadata(contents)
+        data = concat_track_dataframes([content.data for content in contents])
+        return TracksParseResult(
+            self._create_tracks(data, georeference_metadata),
+            [content.detection_metadata for content in contents],
+            [content.video_metadata for content in contents],
+            geo_only_per_file,
+        )
+
+    def _read(self, file: Path) -> "FeatherContent":
+        """Read a feather file and its metadata, without building tracks.
+
+        Geo-only files are placed on the orthophoto.
+        """
         file = use_feather_file(file)
 
         if not file.exists():
@@ -165,19 +212,28 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
             )
             df = place_on_orthophoto(df, georeference_metadata)
 
-        tracks: TrackDataset = PolarsTrackDataset.from_dataframe(
-            df, self._track_geometry_factory, calculator=PolarsByMaxConfidence()
-        )
-        if georeference_metadata is not None:
-            tracks = tracks.with_georeference_metadata(georeference_metadata)
-
-        return TrackParseResult(
-            tracks,
-            self._parse_detection_metadata(metadata[KEY_DETECTION_METADATA]),
-            self._parse_video_metadata(metadata[KEY_VIDEO_METADATA]),
+        return FeatherContent(
+            data=df,
+            detection_metadata=self._parse_detection_metadata(
+                metadata[KEY_DETECTION_METADATA]
+            ),
+            video_metadata=self._parse_video_metadata(metadata[KEY_VIDEO_METADATA]),
+            georeference_metadata=georeference_metadata,
             geo_coordinates_crs=self.parse_geo_coordinates_crs(metadata),
             is_geo_only=geo_only,
         )
+
+    def _create_tracks(
+        self,
+        data: pl.DataFrame,
+        georeference_metadata: Optional[GeoreferenceMetadata],
+    ) -> TrackDataset:
+        tracks: TrackDataset = PolarsTrackDataset.from_dataframe(
+            data, self._track_geometry_factory, calculator=PolarsByMaxConfidence()
+        )
+        if georeference_metadata is not None:
+            tracks = tracks.with_georeference_metadata(georeference_metadata)
+        return tracks
 
     def _geo_coordinates_crs(self, metadata: dict, file: Path) -> str:
         crs = self.parse_geo_coordinates_crs(metadata)
@@ -230,30 +286,50 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
         detection_classes = frozenset(metadata[KEY_DETECTION_CLASSES])
         return DetectionMetadata(detection_classes)
 
-    def _combine_track_datasets(
-        self, parse_results: list[TrackParseResult]
-    ) -> TrackDataset:
-        _refuse_mixed_batch(parse_results)
-        datasets = [r.tracks for r in parse_results]
-        if all(isinstance(ds, PolarsTrackDataset) for ds in datasets):
-            return PolarsTrackDataset.merge_all(
-                cast(list[PolarsTrackDataset], datasets)
+
+@dataclass(frozen=True)
+class FeatherContent:
+    """Content of a feather file and its metadata, before tracks are built."""
+
+    data: pl.DataFrame
+    detection_metadata: DetectionMetadata
+    video_metadata: VideoMetadata
+    georeference_metadata: Optional[GeoreferenceMetadata]
+    geo_coordinates_crs: Optional[str]
+    is_geo_only: bool
+
+
+def _common_georeference_metadata(
+    contents: list[FeatherContent],
+) -> Optional[GeoreferenceMetadata]:
+    """Georeference metadata shared by all files.
+
+    Raises:
+        IncompatibleGeoreferenceMetadataError: If the files carry different
+            georeference metadata, or only some of them carry any.
+    """
+    expected = contents[0].georeference_metadata
+    for content in contents[1:]:
+        if content.georeference_metadata != expected:
+            raise IncompatibleGeoreferenceMetadataError(
+                "Cannot merge track files with different georeference metadata: "
+                f"expected {expected!r}, got {content.georeference_metadata!r}"
             )
-        return super()._combine_track_datasets(parse_results)
+    return expected
 
 
-def _refuse_mixed_batch(parse_results: list[TrackParseResult]) -> None:
+def _refuse_mixed_batch(geo_only_per_file: list[bool]) -> None:
     """Keep one load to one kind of placement (ADR 0005).
 
     A load window over a whole site selects OTFusion's output together with the
     per-camera files it was fused from. Their pixel spaces are unrelated, so the
     batch is refused with a message naming the cause, before merging fails on it.
     """
-    geo_only_count = sum(result.is_geo_only for result in parse_results)
-    if 0 < geo_only_count < len(parse_results):
+    geo_only_count = sum(geo_only_per_file)
+    if 0 < geo_only_count < len(geo_only_per_file):
         raise MixedTrackFiles(
             MIXED_BATCH.format(
                 geo_only=geo_only_count,
-                camera=len(parse_results) - geo_only_count,
+                camera=len(geo_only_per_file) - geo_only_count,
             )
         )

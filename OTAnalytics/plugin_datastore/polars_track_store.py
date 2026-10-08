@@ -291,6 +291,35 @@ def drop_row_id(df: pl.DataFrame) -> pl.DataFrame:
     return df.drop(ROW_ID, strict=False)
 
 
+def concat_track_dataframes(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
+    """Concatenate the detections of several DataFrames into one.
+
+    Keeps only the track columns, in a common order. The geo columns are kept if
+    any DataFrame has them, and filled with nulls where they are missing.
+
+    Args:
+        frames (Sequence[pl.DataFrame]): detections, at least one DataFrame.
+
+    Returns:
+        pl.DataFrame: the detections of all DataFrames, without row ids.
+    """
+    any_has_geo = any(
+        all(column in frame.columns for column in GEO_COLUMNS) for frame in frames
+    )
+    columns = COLUMNS + GEO_COLUMNS if any_has_geo else COLUMNS
+
+    def prepare(frame: pl.DataFrame) -> pl.DataFrame:
+        frame = drop_row_id(frame)
+        if any_has_geo:
+            missing = [column for column in GEO_COLUMNS if column not in frame.columns]
+            frame = frame.with_columns(
+                pl.lit(None, dtype=pl.Float64).alias(column) for column in missing
+            )
+        return frame.select(columns)
+
+    return pl.concat([prepare(frame) for frame in frames])
+
+
 POLARS_TRACK_GEOMETRY_FACTORY = Callable[
     [TrackDataset, RelativeOffsetCoordinate], PolarsTrackGeometryDataset
 ]
@@ -480,20 +509,8 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 georeference_metadata=expected_metadata,
             )
 
-        any_has_geo = any(dataset_has_geo_columns(ds) for ds in non_empty)
-
-        def _prepare(dataset: "PolarsTrackDataset") -> pl.DataFrame:
-            df = drop_row_id(dataset.get_data())
-            if any_has_geo:
-                for col in GEO_COLUMNS:
-                    if col not in df.columns:
-                        df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias(col))
-                return df.select(COLUMNS + GEO_COLUMNS)
-            return df.select(COLUMNS)
-
-        frames = [_prepare(ds) for ds in non_empty]
         return cls.from_dataframe(
-            pl.concat(frames),
+            concat_track_dataframes([ds.get_data() for ds in non_empty]),
             factory,
             calculator=calculator,
             georeference_metadata=expected_metadata,
