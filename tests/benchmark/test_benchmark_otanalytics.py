@@ -14,15 +14,24 @@ from OTAnalytics.application.config import (
     CLI_CUTTING_SECTION_MARKER,
     CUTTING_SECTION_MARKER,
 )
+from OTAnalytics.application.eventlist import SceneActionDetector
 from OTAnalytics.application.export_formats.export_mode import OVERWRITE
 from OTAnalytics.application.parser.cli_parser import CliMode
 from OTAnalytics.application.parser.track_parser import DetectionMetadata, TrackParser
 from OTAnalytics.application.run_configuration import RunConfiguration
-from OTAnalytics.application.use_cases.create_events import CreateEvents
+from OTAnalytics.application.use_cases.create_events import (
+    CreateEvents,
+    FilterOutCuttingSections,
+    SimpleCreateIntersectionEvents,
+    SimpleCreateSceneEvents,
+)
+from OTAnalytics.application.use_cases.create_intersection_events import (
+    BatchedTracksRunIntersect,
+)
 from OTAnalytics.application.use_cases.cut_tracks_with_sections import (
     CutTracksIntersectingSection,
 )
-from OTAnalytics.application.use_cases.event_repository import ClearAllEvents
+from OTAnalytics.application.use_cases.event_repository import AddEvents, ClearAllEvents
 from OTAnalytics.application.use_cases.section_repository import (
     GetSectionsById,
     RemoveSection,
@@ -33,7 +42,7 @@ from OTAnalytics.application.use_cases.track_repository import (
     GetAllTracks,
     GetTracksWithoutSingleDetections,
 )
-from OTAnalytics.domain.event import EventRepository
+from OTAnalytics.domain.event import Event, EventRepository
 from OTAnalytics.domain.flow import FlowRepository
 from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
 from OTAnalytics.domain.otc_classes import OtcClasses
@@ -60,6 +69,12 @@ from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
 )
 from OTAnalytics.plugin_intersect.simple.cut_tracks_with_sections import (
     SimpleCutTracksIntersectingSection,
+)
+from OTAnalytics.plugin_intersect.simple_intersect import (
+    SimpleTracksIntersectingSections,
+)
+from OTAnalytics.plugin_intersect_parallelization.multiprocessing import (
+    MultiprocessingIntersectParallelization,
 )
 from OTAnalytics.plugin_parser.feathers_parser import FeathersParser
 from OTAnalytics.plugin_parser.otvision_parser import OtFlowParser
@@ -116,6 +131,10 @@ class UseCaseProvider:
     def sections(self) -> list[Section]:
         return self._section_repository.get_all()
 
+    @property
+    def events(self) -> Iterable[Event]:
+        return self._event_repository.get_all()
+
     def __init__(
         self,
         otflow_file: Path,
@@ -148,19 +167,32 @@ class UseCaseProvider:
         self._flow_repository.add_all(flows)
 
     def get_tracks_intersecting_sections(self) -> TracksIntersectingSections:
-        return self._starter.tracks_intersecting_sections
+        return SimpleTracksIntersectingSections(GetAllTracks(self._track_repository))
 
     def get_create_events(self) -> CreateEvents:
-        clear_all_events = ClearAllEvents(self._event_repository)
-        get_tracks_without_single_detections = GetTracksWithoutSingleDetections(
-            self._track_repository
+        add_events = AddEvents(self._event_repository)
+        run_intersect = BatchedTracksRunIntersect(
+            intersect_parallelizer=MultiprocessingIntersectParallelization(
+                PolarsEventDatasetFactory(), self.run_config.num_processes
+            ),
+            get_tracks=GetAllTracks(self._track_repository),
+            event_dataset_factory=PolarsEventDatasetFactory(),
         )
-        create_events = self._starter._create_use_case_create_events(
-            self._section_repository.get_all,
-            clear_all_events,
-            get_tracks_without_single_detections,
+        create_intersection_events = SimpleCreateIntersectionEvents(
+            run_intersect,
+            FilterOutCuttingSections(self._section_repository.get_all),
+            add_events,
         )
-        return create_events
+        create_scene_events = SimpleCreateSceneEvents(
+            GetTracksWithoutSingleDetections(self._track_repository),
+            SceneActionDetector(),
+            add_events,
+        )
+        return CreateEvents(
+            ClearAllEvents(self._event_repository),
+            create_intersection_events,
+            create_scene_events,
+        )
 
     def get_export_counts(self) -> ExportCounts:
         return self._starter.export_counts
@@ -379,25 +411,27 @@ class TestBenchmarkTracksIntersectingSections:
         self, benchmark: BenchmarkFixture, use_case_provider_15min: UseCaseProvider
     ) -> None:
         use_case = use_case_provider_15min.get_tracks_intersecting_sections()
-        benchmark.pedantic(
+        intersecting_tracks = benchmark.pedantic(
             use_case,
             args=(use_case_provider_15min.sections,),
             rounds=self.ROUNDS,
             iterations=self.ITERATIONS,
             warmup_rounds=self.WARMUP_ROUNDS,
         )
+        assert any(len(track_ids) for track_ids in intersecting_tracks.values())
 
     def test_2hours(
         self, benchmark: BenchmarkFixture, use_case_provider_2hours: UseCaseProvider
     ) -> None:
         use_case = use_case_provider_2hours.get_tracks_intersecting_sections()
-        benchmark.pedantic(
+        intersecting_tracks = benchmark.pedantic(
             use_case,
             args=(use_case_provider_2hours.sections,),
             rounds=self.ROUNDS,
             iterations=self.ITERATIONS,
             warmup_rounds=self.WARMUP_ROUNDS,
         )
+        assert any(len(track_ids) for track_ids in intersecting_tracks.values())
 
     def test_15min_filtered(
         self,
@@ -405,13 +439,14 @@ class TestBenchmarkTracksIntersectingSections:
         use_case_provider_15min_filtered: UseCaseProvider,
     ) -> None:
         use_case = use_case_provider_15min_filtered.get_tracks_intersecting_sections()
-        benchmark.pedantic(
+        intersecting_tracks = benchmark.pedantic(
             use_case,
             args=(use_case_provider_15min_filtered.sections,),
             rounds=self.ROUNDS,
             iterations=self.ITERATIONS,
             warmup_rounds=self.WARMUP_ROUNDS,
         )
+        assert any(len(track_ids) for track_ids in intersecting_tracks.values())
 
 
 class TestBenchmarkCreateEvents:
@@ -422,26 +457,38 @@ class TestBenchmarkCreateEvents:
     def test_15min(
         self, benchmark: BenchmarkFixture, use_case_provider_15min: UseCaseProvider
     ) -> None:
-        use_case = use_case_provider_15min.get_create_events()
-        benchmark.pedantic(
-            use_case,
-            rounds=self.ROUNDS,
-            iterations=self.ITERATIONS,
-            warmup_rounds=self.WARMUP_ROUNDS,
-        )
+        self._benchmark(benchmark, use_case_provider_15min)
 
     def test_15min_filtered(
         self,
         benchmark: BenchmarkFixture,
         use_case_provider_15min_filtered: UseCaseProvider,
     ) -> None:
-        use_case = use_case_provider_15min_filtered.get_create_events()
+        self._benchmark(benchmark, use_case_provider_15min_filtered)
+
+    def test_2hours(
+        self, benchmark: BenchmarkFixture, use_case_provider_2hours: UseCaseProvider
+    ) -> None:
+        self._benchmark(benchmark, use_case_provider_2hours)
+
+    def test_2hours_filtered(
+        self,
+        benchmark: BenchmarkFixture,
+        use_case_provider_2hours_filtered: UseCaseProvider,
+    ) -> None:
+        self._benchmark(benchmark, use_case_provider_2hours_filtered)
+
+    def _benchmark(
+        self, benchmark: BenchmarkFixture, use_case_provider: UseCaseProvider
+    ) -> None:
+        use_case = use_case_provider.get_create_events()
         benchmark.pedantic(
             use_case,
             rounds=self.ROUNDS,
             iterations=self.ITERATIONS,
             warmup_rounds=self.WARMUP_ROUNDS,
         )
+        assert any(event.section_id for event in use_case_provider.events)
 
 
 class TestBenchmarkExportCounting:
