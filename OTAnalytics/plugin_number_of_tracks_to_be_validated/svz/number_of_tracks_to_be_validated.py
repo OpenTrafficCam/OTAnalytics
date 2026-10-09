@@ -37,10 +37,11 @@ class SvzNumberOfTracksToBeValidated(NumberOfTracksToBeValidated):
         self._rates_builder = metric_rates_builder
 
     def calculate(self) -> int:
-        tracks_df = self._tracks_provider.provide()
+        assigned_track_ids = self._tracks_assigned_to_all_flows.get_ids()
+        tracks_df = self._tracks_provider.provide(assigned_track_ids)
         if tracks_df is None:
             return 0
-        data = self._get_tracks_assigned_to_flow(tracks_df.reset_index())
+        data = self._without_pedestrians(tracks_df.reset_index())
         rate = self._detection_rate_strategy.calculate(data).reset_index()
         metric_rates = self._rates_builder.build_as_dataframe()
         merged = rate.merge(metric_rates, how="left", on=TRACK_CLASSIFICATION)
@@ -54,12 +55,8 @@ class SvzNumberOfTracksToBeValidated(NumberOfTracksToBeValidated):
         )
         return len(filtered)
 
-    def _get_tracks_assigned_to_flow(self, track_df: DataFrame) -> DataFrame:
-        road_user_assignments = [
-            track_id.id for track_id in self._tracks_assigned_to_all_flows.get_ids()
-        ]
-        assigned_tracks = track_df.loc[track_df[TRACK_ID].isin(road_user_assignments)]
-        assigned_tracks = assigned_tracks.loc[
+    def _without_pedestrians(self, track_df: DataFrame) -> DataFrame:
+        assigned_tracks = track_df.loc[
             track_df[TRACK_CLASSIFICATION] != "pedestrian", :
         ]
         return assigned_tracks.set_index([TRACK_ID, OCCURRENCE])

@@ -1,20 +1,36 @@
-from unittest.mock import Mock, PropertyMock, patch
+from unittest.mock import Mock, PropertyMock
 
 import pytest
+from pandas import DataFrame
 
-from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
+from OTAnalytics.domain import track
+from OTAnalytics.domain.track import Track
+from OTAnalytics.domain.track_dataset.track_dataset import (
+    TRACK_GEOMETRY_FACTORY,
+    TrackDataset,
+)
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
+)
 from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.tracks_as_dataframe_provider import (  # noqa
     TracksAsDataFrameProvider,
 )
-from tests.conftest import YieldFixture
 
 
-def given_get_all_tracks(dataset: TrackDataset) -> Mock:
+def given_get_all_tracks(dataset: TrackDataset, tracks: list[Track]) -> Mock:
     given = Mock()
     given.as_dataset.return_value = dataset
-    given.from_list.return_value = dataset.as_list()
+    given.as_list.return_value = tracks
     return given
+
+
+@pytest.fixture
+def tracks(
+    track_perfect: Track, track_two_false_detection_classes: Track
+) -> list[Track]:
+    return [track_perfect, track_two_false_detection_classes]
 
 
 @pytest.fixture
@@ -25,99 +41,112 @@ def given_empty_track_dataset() -> Mock:
 
 
 @pytest.fixture
-def expected_track_dataframe() -> Mock:
-    return Mock()
+def given_pandas_track_dataset(
+    tracks: list[Track], track_geometry_factory: TRACK_GEOMETRY_FACTORY
+) -> PandasTrackDataset:
+    return PandasTrackDataset.from_list(tracks, track_geometry_factory)
 
 
 @pytest.fixture
-def given_pandas_track_dataset(expected_track_dataframe: Mock) -> Mock:
-    given = Mock(spec=PandasTrackDataset)
+def given_polars_track_dataset(tracks: list[Track]) -> PolarsTrackDataset:
+    return PolarsTrackDataset.from_list(
+        tracks, PolarsTrackGeometryDataset.from_track_dataset
+    )
+
+
+@pytest.fixture
+def given_other_track_dataset() -> Mock:
+    given = Mock(spec=TrackDataset)
     type(given).empty = PropertyMock(return_value=False)
-    given.get_data.return_value = expected_track_dataframe
     return given
 
 
-@pytest.fixture
-def expected_track_dataset(expected_track_dataframe: Mock) -> Mock:
-    dataset = Mock()
-    dataset.get_data.return_value = expected_track_dataframe
-    return dataset
+def create_target(
+    dataset: TrackDataset,
+    tracks: list[Track],
+    track_geometry_factory: TRACK_GEOMETRY_FACTORY,
+) -> TracksAsDataFrameProvider:
+    return TracksAsDataFrameProvider(
+        get_all_tracks=given_get_all_tracks(dataset, tracks),
+        track_geometry_factory=track_geometry_factory,
+    )
 
 
-@pytest.fixture
-def given_non_pandas_track_dataset(expected_track_dataset: Mock) -> YieldFixture[Mock]:
-    with patch(
-        (
-            "OTAnalytics.plugin_number_of_tracks_to_be_validated."
-            "tracks_as_dataframe_provider.PandasTrackDataset.from_list"
-        )
-    ) as from_list:
-        given = Mock()
-        type(given).empty = PropertyMock(return_value=False)
-        from_list.return_value = expected_track_dataset
-        yield given
-
-
-@pytest.fixture
-def given_track_geometry_factory() -> Mock:
-    return Mock()
-
-
-@pytest.fixture
-def given_pandas_track_classification_calculator() -> Mock:
-    return Mock()
+def assert_detections_of(actual: DataFrame | None, expected: Track) -> None:
+    assert actual is not None
+    detections = actual.reset_index()
+    assert detections[track.TRACK_ID].unique().tolist() == [expected.id.id]
+    assert detections[track.OCCURRENCE].tolist() == [
+        detection.occurrence for detection in expected.detections
+    ]
+    assert detections[track.CONFIDENCE].tolist() == [
+        detection.confidence for detection in expected.detections
+    ]
 
 
 class TestTracksAsDataFrameProvider:
     def test_provide_given_empty_dataset(
         self,
         given_empty_track_dataset: Mock,
-        given_track_geometry_factory: Mock,
-        given_pandas_track_classification_calculator: Mock,
+        track_perfect: Track,
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
         """
         #Requirement https://openproject.platomo.de/projects/001-opentrafficcam-live/work_packages/6491/activity #noqa
         """  # noqa
-        target = TracksAsDataFrameProvider(
-            get_all_tracks=given_get_all_tracks(given_empty_track_dataset()),
-            track_geometry_factory=given_track_geometry_factory,
-            calculator=given_pandas_track_classification_calculator,
-        )
-        actual = target.provide()
+        target = create_target(given_empty_track_dataset, [], track_geometry_factory)
+
+        actual = target.provide([track_perfect.id])
+
         assert actual is None
 
     def test_provide_given_pandas_track_dataset(
         self,
-        given_pandas_track_dataset: Mock,
-        given_track_geometry_factory: Mock,
-        given_pandas_track_classification_calculator: Mock,
-        expected_track_dataframe: Mock,
+        given_pandas_track_dataset: PandasTrackDataset,
+        tracks: list[Track],
+        track_perfect: Track,
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
         """
         #Requirement https://openproject.platomo.de/projects/001-opentrafficcam-live/work_packages/6491/activity #noqa
         """  # noqa
-        target = TracksAsDataFrameProvider(
-            get_all_tracks=given_get_all_tracks(given_pandas_track_dataset),
-            track_geometry_factory=given_track_geometry_factory,
-            calculator=given_pandas_track_classification_calculator,
+        target = create_target(
+            given_pandas_track_dataset, tracks, track_geometry_factory
         )
-        actual = target.provide()
-        assert actual == expected_track_dataframe
 
-    def test_provide_given_non_pandas_track_dataset(
+        actual = target.provide([track_perfect.id])
+
+        assert_detections_of(actual, track_perfect)
+
+    def test_provide_given_polars_track_dataset(
         self,
-        given_non_pandas_track_dataset: Mock,
-        given_track_geometry_factory: Mock,
-        given_pandas_track_classification_calculator: Mock,
-        expected_track_dataframe: Mock,
+        given_polars_track_dataset: PolarsTrackDataset,
+        tracks: list[Track],
+        track_perfect: Track,
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
+    ) -> None:
+        target = create_target(
+            given_polars_track_dataset, tracks, track_geometry_factory
+        )
+
+        actual = target.provide([track_perfect.id])
+
+        assert_detections_of(actual, track_perfect)
+
+    def test_provide_given_other_track_dataset(
+        self,
+        given_other_track_dataset: Mock,
+        tracks: list[Track],
+        track_perfect: Track,
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
         """
         #Requirement https://openproject.platomo.de/projects/001-opentrafficcam-live/work_packages/6491/activity #noqa
         """  # noqa
-        target = TracksAsDataFrameProvider(
-            get_all_tracks=given_get_all_tracks(given_non_pandas_track_dataset),
-            track_geometry_factory=given_track_geometry_factory,
-            calculator=given_pandas_track_classification_calculator,
+        target = create_target(
+            given_other_track_dataset, tracks, track_geometry_factory
         )
-        actual = target.provide()
-        assert actual == expected_track_dataframe
+
+        actual = target.provide([track_perfect.id])
+
+        assert_detections_of(actual, track_perfect)

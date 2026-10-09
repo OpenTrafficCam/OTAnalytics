@@ -84,9 +84,20 @@ def given_track_dataset(
 
 
 @pytest.fixture
-def given_tracks_provider(given_track_dataset: PandasTrackDataset) -> Mock:
+def given_tracks_provider(
+    given_track_dataset: PandasTrackDataset,
+    track_perfect: Track,
+    track_two_false_detection_classes: Track,
+    track_pedestrian: Track,
+) -> Mock:
     given = Mock()
-    given.provide.return_value = given_track_dataset.get_data()
+    given.provide.return_value = given_track_dataset.get_data().loc[
+        [
+            track_perfect.id.id,
+            track_two_false_detection_classes.id.id,
+            track_pedestrian.id.id,
+        ]
+    ]
     return given
 
 
@@ -177,7 +188,9 @@ class TestSvzNumberOfTracksToBeValidated:
         self.assert_strategy_called_with_tracks_assigned_to_flows(
             given_detection_rate_strategy, expected_tracks_assigned_to_flows_dataframe
         )
-        given_tracks_provider.provide.assert_called_once()
+        given_tracks_provider.provide.assert_called_once_with(
+            given_tracks_assigned_to_all_flows.get_ids.return_value
+        )
 
     def assert_strategy_called_with_tracks_assigned_to_flows(
         self, detection_rate_strategy: Mock, expected: DataFrame
