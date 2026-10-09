@@ -837,6 +837,21 @@ class TestPolarsTrackDatasetGeoreferenceMetadata:
             for batch in batches
         )
 
+    def test_split_into_one_batch_returns_dataset_itself(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+        pedestrian_track: Track,
+    ) -> None:
+        dataset = PolarsTrackDataset.from_list(
+            [car_track, pedestrian_track], track_geometry_factory
+        )
+
+        batches = dataset.split(1)
+
+        assert len(batches) == 1
+        assert batches[0] is dataset
+
     def test_remove_preserves_georeference_metadata(
         self,
         track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,

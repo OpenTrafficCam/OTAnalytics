@@ -1100,6 +1100,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         return PolarsTrackIdSet(existing_ids)
 
     def split(self, batches: int) -> Sequence["PolarsTrackDataset"]:
+        if batches == 1:
+            return [self]
+
         dataset_size = len(self)
         if dataset_size == 0:
             return [self]
