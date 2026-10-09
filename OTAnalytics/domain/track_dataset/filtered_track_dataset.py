@@ -4,7 +4,7 @@ from typing import Iterator, Optional
 
 from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
-from OTAnalytics.domain.section import Section, SectionId
+from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     IntersectionPointsDataset,
@@ -65,11 +65,6 @@ class FilteredTrackDataset(TrackDataset):
         self, sections: list[Section], offset: RelativeOffsetCoordinate
     ) -> EventDataset:
         return self._filter().area_events(sections, offset)
-
-    def contained_by_sections(
-        self, sections: list[Section], offset: RelativeOffsetCoordinate
-    ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:
-        return self._filter().contained_by_sections(sections, offset)
 
     def filter_by_min_detection_length(self, length: int) -> TrackDataset:
         return self._filter().filter_by_min_detection_length(length)

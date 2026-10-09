@@ -304,7 +304,7 @@ def _to_event(row: dict[str, Any]) -> Event:
         hostname=row[event.HOSTNAME],
         occurrence=row[event.OCCURRENCE],
         frame_number=row[event.FRAME_NUMBER],
-        section_id=SectionId(section_id) if section_id else None,
+        section_id=SectionId(section_id) if section_id is not None else None,
         event_coordinate=ImageCoordinate(
             row[EVENT_COORDINATE_X], row[EVENT_COORDINATE_Y]
         ),

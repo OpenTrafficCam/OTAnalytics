@@ -249,14 +249,6 @@ class TestFilteredTrackDataset:
             dataset.intersection_points(sections, offset)
             mock_other.intersection_points.assert_called_once_with(sections, offset)
 
-    def test_contained_by_section(self) -> None:
-        mocked_datasets = self.get_mocked_datasets([], [])
-        sections = Mock()
-        offset = Mock()
-        for dataset, mock_other in mocked_datasets:
-            dataset.contained_by_sections(sections, offset)
-            mock_other.contained_by_sections.assert_called_once_with(sections, offset)
-
     def test_filter_by_min_detection_length(
         self, car_track: Track, bicycle_track: Track
     ) -> None:

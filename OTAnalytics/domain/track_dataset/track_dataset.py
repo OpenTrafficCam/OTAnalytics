@@ -329,22 +329,6 @@ class TrackDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def contained_by_sections(
-        self, sections: list[Section], offset: RelativeOffsetCoordinate
-    ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:
-        """Return whether track coordinates are contained by the given sections.
-
-        Args:
-             sections (list[Section]): the sections.
-             offset (RelativeOffsetCoordinate): the offset to be applied to the tracks.
-
-        Returns:
-            dict[TrackId, list[tuple[SectionId, list[bool]]]]: boolean mask of track
-                coordinates contained by given sections.
-        """
-        raise NotImplementedError
-
-    @abstractmethod
     def split(self, chunks: int) -> Sequence["TrackDataset"]:
         raise NotImplementedError
 

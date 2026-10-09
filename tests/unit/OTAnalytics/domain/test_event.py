@@ -21,13 +21,8 @@ from OTAnalytics.domain.event import (
     SECTION_ID,
     VIDEO_NAME,
     Event,
-    EventBuilder,
     EventRepository,
     EventRepositoryEvent,
-    ImproperFormattedFilename,
-    IncompleteEventBuilderSetup,
-    SceneEventBuilder,
-    SectionEventBuilder,
 )
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
 from OTAnalytics.domain.section import Section, SectionId
@@ -174,146 +169,6 @@ class TestEvent:
         }
 
         assert event_dict == expected
-
-
-class TestEventBuilder:
-    def test_extract_hostname(self) -> None:
-        video_name = "myhostname_2022-12-13_13-00-00.mp4"
-        assert EventBuilder.extract_hostname(video_name) == "myhostname"
-
-    def test_extract_hostname_wrong_format(self) -> None:
-        wrong_formatted_name = "myhostname.mp4"
-        with pytest.raises(ImproperFormattedFilename):
-            EventBuilder.extract_hostname(wrong_formatted_name)
-
-
-class TestSectionEventBuilder:
-    def test_create_event_without_adds(self, valid_detection: Detection) -> None:
-        event_builder = SectionEventBuilder()
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_type_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_section_id(SectionId("N"))
-        event_builder.add_direction_vector(Mock())
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_direction_vector_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_section_id(SectionId("N"))
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_section_id_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_coordinate_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        event_builder.add_section_id(SectionId("N"))
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_with_correctly_initialised_builder(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_section_id(SectionId("N"))
-
-        direction_vector = Mock(spec=DirectionVector2D)
-        event_builder.add_direction_vector(direction_vector)
-
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        event_builder.add_road_user_type("car")
-        event_builder.add_event_coordinate(1, 1)
-        event_builder.add_interpolated_occurrence(INTERPOLATED_EVENT_OCCURRENCE)
-        event_builder.add_interpolated_event_coordinate(1, 1)
-        event = event_builder.create_event(valid_detection)
-
-        assert event.road_user_id == valid_detection.track_id.id
-        assert event.road_user_type == valid_detection.classification
-        assert event.hostname == "myhostname"
-        assert event.occurrence == valid_detection.occurrence
-        assert event.frame_number == valid_detection.frame
-        assert event.section_id == SectionId("N")
-        assert event.event_coordinate == ImageCoordinate(1, 1)
-        assert event.event_type == EventType.SECTION_ENTER
-        assert event.direction_vector == direction_vector
-        assert event.video_name == valid_detection.video_name
-        assert event.interpolated_occurrence == INTERPOLATED_EVENT_OCCURRENCE
-
-
-class TestSceneEventBuilder:
-    def test_create_event_without_adds(self, valid_detection: Detection) -> None:
-        event_builder = SceneEventBuilder()
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_type_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_direction_vector_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_coordinate_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_with_correctly_initialised_builder(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        direction_vector = Mock(spec=DirectionVector2D)
-        event_builder.add_direction_vector(direction_vector)
-        event_builder.add_event_type(EventType.ENTER_SCENE)
-        event_builder.add_event_coordinate(0, 0)
-        event_builder.add_road_user_type("car")
-        event = event_builder.create_event(valid_detection)
-
-        assert event.road_user_id == valid_detection.track_id.id
-        assert event.road_user_type == "car"
-        assert event.hostname == "myhostname"
-        assert event.occurrence == valid_detection.occurrence
-        assert event.frame_number == valid_detection.frame
-        assert event.section_id is None
-        assert event.event_coordinate == ImageCoordinate(
-            valid_detection.x, valid_detection.y
-        )
-        assert event.event_type == EventType.ENTER_SCENE
-        assert event.direction_vector == direction_vector
-        assert event.video_name == valid_detection.video_name
-        assert event.event_coordinate == ImageCoordinate(0, 0)
 
 
 def enter_scene_event_1() -> Event:
@@ -560,18 +415,6 @@ class TestEventRepository:
         assert repository.get_next_after(date, sections=[SECTION_ID_2]) is None
 
 
-def _build_section_event_builder(detection: Detection) -> SectionEventBuilder:
-    builder = SectionEventBuilder()
-    builder.add_road_user_type("car")
-    builder.add_event_coordinate(0.0, 0.0)
-    builder.add_direction_vector(DirectionVector2D(1.0, 0.0))
-    builder.add_event_type(EventType.SECTION_ENTER)
-    builder.add_section_id(SectionId("s1"))
-    builder.add_interpolated_occurrence(detection.occurrence)
-    builder.add_interpolated_event_coordinate(0.0, 0.0)
-    return builder
-
-
 @dataclass
 class GeoEventGiven:
     """Holds geo coordinate values for geo event tests."""
@@ -586,26 +429,24 @@ def create_geo_event_given() -> GeoEventGiven:
 
 
 class TestEventGeoCoordinates:
-    def test_event_geo_fields_default_to_none(self, valid_detection: Detection) -> None:
-        event = _build_section_event_builder(valid_detection).create_event(
-            valid_detection
-        )
+    def test_event_geo_fields_default_to_none(self) -> None:
+        event = event_builder.EventBuilder().build_section_event()
         assert event.geo_x is None
         assert event.geo_y is None
 
-    def test_event_carries_geo_coordinates(self, valid_detection: Detection) -> None:
+    def test_event_carries_geo_coordinates(self) -> None:
         given = create_geo_event_given()
-        builder = _build_section_event_builder(valid_detection)
-        builder.add_geo_coordinate(given.geo_x, given.geo_y)
-        event = builder.create_event(valid_detection)
+        event = event_builder.EventBuilder(
+            geo_x=given.geo_x, geo_y=given.geo_y
+        ).build_section_event()
         assert event.geo_x == given.geo_x
         assert event.geo_y == given.geo_y
 
-    def test_to_dict_includes_geo_coordinates(self, valid_detection: Detection) -> None:
+    def test_to_dict_includes_geo_coordinates(self) -> None:
         given = create_geo_event_given()
-        builder = _build_section_event_builder(valid_detection)
-        builder.add_geo_coordinate(given.geo_x, given.geo_y)
-        event = builder.create_event(valid_detection)
+        event = event_builder.EventBuilder(
+            geo_x=given.geo_x, geo_y=given.geo_y
+        ).build_section_event()
         d = event.to_dict()
         assert d[GEO_X] == given.geo_x
         assert d[GEO_Y] == given.geo_y

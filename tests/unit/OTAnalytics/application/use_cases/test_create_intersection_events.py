@@ -86,24 +86,6 @@ class LineSectionTestCase(_TestCase):
         )
 
 
-class AreaSectionTestCase(_TestCase):
-    def assert_valid(self, event_results: EventDataset) -> None:
-        super().assert_valid(event_results)
-        self.track_dataset.contained_by_sections.assert_called_once_with(
-            [self.section], self.section.get_offset(EventType.SECTION_ENTER)
-        )
-        actual = list(event_results)
-        assert [event.event_type for event in actual] == [
-            expected.event_type for expected in self.expected_event_coords
-        ]
-        assert [
-            (event.event_coordinate.x, event.event_coordinate.y) for event in actual
-        ] == [(expected.x, expected.y) for expected in self.expected_event_coords]
-        assert [
-            (event.direction_vector.x1, event.direction_vector.x2) for event in actual
-        ] == self.direction_vectors
-
-
 def create_section(
     coordinates: list[tuple[float, float]],
     section_type: SectionType,
