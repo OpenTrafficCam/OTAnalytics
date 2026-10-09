@@ -1,7 +1,8 @@
 from typing import Iterable
 
+import pandas
 import polars as pl
-from pandas import DataFrame
+from polars import DataFrame
 
 from OTAnalytics.application.use_cases.track_repository import GetAllTracks
 from OTAnalytics.domain import track
@@ -43,19 +44,13 @@ class TracksAsDataFrameProvider:
             return None
 
         ids = [track_id.id for track_id in track_ids]
-        if isinstance(track_dataset, PandasDataFrameProvider):
-            return _filter_by_id(track_dataset.get_data(), ids)
         if isinstance(track_dataset, PolarsDataFrameProvider):
-            selected = pl.Series(ids, dtype=pl.String).implode()
-            return (
-                track_dataset.get_data()
-                .filter(pl.col(track.TRACK_ID).is_in(selected))
-                .to_pandas()
-                .set_index([track.TRACK_ID, track.OCCURRENCE])
-            )
-        return _filter_by_id(self._convert_tracks_to_data_frame(), ids)
+            return _filter_by_id(track_dataset.get_data(), ids)
+        if isinstance(track_dataset, PandasDataFrameProvider):
+            return _from_pandas(track_dataset.get_data(), ids)
+        return _from_pandas(self._convert_tracks_to_data_frame(), ids)
 
-    def _convert_tracks_to_data_frame(self) -> DataFrame:
+    def _convert_tracks_to_data_frame(self) -> pandas.DataFrame:
         return PandasTrackDataset.from_list(
             tracks=self._get_all_tracks.as_list(),
             track_geometry_factory=self._geometry_factory,
@@ -64,4 +59,10 @@ class TracksAsDataFrameProvider:
 
 
 def _filter_by_id(data: DataFrame, ids: list[str]) -> DataFrame:
-    return data.loc[data.index.get_level_values(track.TRACK_ID).isin(ids)]
+    selected = pl.Series(ids, dtype=pl.String).implode()
+    return data.filter(pl.col(track.TRACK_ID).is_in(selected))
+
+
+def _from_pandas(data: pandas.DataFrame, ids: list[str]) -> DataFrame:
+    selected = data.loc[data.index.get_level_values(track.TRACK_ID).isin(ids)]
+    return pl.from_pandas(selected.reset_index())

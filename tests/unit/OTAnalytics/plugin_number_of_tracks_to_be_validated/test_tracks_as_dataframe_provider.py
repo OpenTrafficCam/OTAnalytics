@@ -1,7 +1,7 @@
 from unittest.mock import Mock, PropertyMock
 
 import pytest
-from pandas import DataFrame
+from polars import DataFrame
 
 from OTAnalytics.domain import track
 from OTAnalytics.domain.track import Track
@@ -74,12 +74,11 @@ def create_target(
 
 def assert_detections_of(actual: DataFrame | None, expected: Track) -> None:
     assert actual is not None
-    detections = actual.reset_index()
-    assert detections[track.TRACK_ID].unique().tolist() == [expected.id.id]
-    assert detections[track.OCCURRENCE].tolist() == [
+    assert actual.get_column(track.TRACK_ID).unique().to_list() == [expected.id.id]
+    assert actual.get_column(track.OCCURRENCE).to_list() == [
         detection.occurrence for detection in expected.detections
     ]
-    assert detections[track.CONFIDENCE].tolist() == [
+    assert actual.get_column(track.CONFIDENCE).to_list() == [
         detection.confidence for detection in expected.detections
     ]
 
