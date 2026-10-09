@@ -45,6 +45,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
     TrackSegmentDataset,
     contains_true,
+    overlaps_window,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_intersect.shapely.mapping import ShapelyMapper
@@ -600,6 +601,20 @@ class PythonTrackDataset(TrackDataset):
             track_id
             for track_id, track in self._tracks.items()
             if track.last_detection.occurrence < date
+        )
+
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        candidates = self._tracks.keys() if track_ids is None else track_ids
+        return PythonTrackIdSet(
+            track_id
+            for track_id in candidates
+            if (track := self._tracks.get(track_id))
+            and overlaps_window(track, start, end)
         )
 
     def as_list(self) -> list[Track]:

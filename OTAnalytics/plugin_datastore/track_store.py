@@ -38,6 +38,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
     TrackSegmentDataset,
     contains_true,
+    overlaps_window,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
@@ -477,6 +478,20 @@ class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
             track.id
             for track in self.as_list()
             if track.last_detection.occurrence < date
+        )
+
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        candidates = None if track_ids is None else set(track_ids)
+        return PythonTrackIdSet(
+            track.id
+            for track in self.as_list()
+            if (candidates is None or track.id in candidates)
+            and overlaps_window(track, start, end)
         )
 
     def remove(self, track_id: TrackId) -> "PandasTrackDataset":

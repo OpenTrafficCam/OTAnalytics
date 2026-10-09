@@ -682,6 +682,34 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         )
         return PolarsTrackIdSet(stale)
 
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        data = self._dataset
+        if track_ids is not None:
+            data = data.filter(
+                pl.col(LEVEL_TRACK_ID).is_in(
+                    pl.Series(self.__to_raw_ids(track_ids), dtype=pl.String).implode()
+                )
+            )
+        if data.is_empty():
+            return PolarsTrackIdSet()
+        overlapping = pl.lit(True)
+        if end is not None:
+            overlapping = overlapping & (pl.col(track.OCCURRENCE).min() <= end)
+        if start is not None:
+            overlapping = overlapping & (pl.col(track.OCCURRENCE).max() >= start)
+        ids = (
+            data.group_by(LEVEL_TRACK_ID)
+            .agg(overlapping.alias("_overlapping"))
+            .filter(pl.col("_overlapping"))
+            .get_column(LEVEL_TRACK_ID)
+        )
+        return PolarsTrackIdSet(ids)
+
     def _create_track_flyweight(self, track_id: str) -> Track:
         """Create a Track flyweight object for the given track_id."""
         track_data = self._dataset.filter(pl.col(LEVEL_TRACK_ID) == track_id)

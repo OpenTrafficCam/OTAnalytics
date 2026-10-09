@@ -83,6 +83,14 @@ class FilteredTrackDataset(TrackDataset):
     def track_ids_ending_before(self, date: datetime) -> TrackIdSet:
         return self._filter().track_ids_ending_before(date)
 
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        return self._filter().track_ids_overlapping(start, end, track_ids)
+
 
 class FilterByClassTrackDataset(FilteredTrackDataset):
     @property

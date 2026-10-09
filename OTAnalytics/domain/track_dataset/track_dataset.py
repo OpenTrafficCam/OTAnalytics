@@ -151,6 +151,23 @@ def concat(
     return result
 
 
+def overlaps_window(track: Track, start: datetime | None, end: datetime | None) -> bool:
+    """Check whether the time span of the track overlaps the window [start, end].
+
+    Args:
+        track (Track): the track spanning from its earliest to its latest detection.
+        start (datetime | None): inclusive start of the window, `None` if open.
+        end (datetime | None): inclusive end of the window, `None` if open.
+
+    Returns:
+        bool: whether the track overlaps the window.
+    """
+    occurrences = [detection.occurrence for detection in track.detections]
+    starts_in_time = end is None or min(occurrences) <= end
+    ends_in_time = start is None or max(occurrences) >= start
+    return starts_in_time and ends_in_time
+
+
 class IncompatibleGeoreferenceMetadataError(Exception):
     """Raised when merging datasets with incompatible georeference metadata."""
 
@@ -252,6 +269,29 @@ class TrackDataset(ABC):
         Returns:
             TrackIdSet: ids of tracks whose last occurrence is strictly before
                 ``date`` (i.e. tracks that received no detection since ``date``).
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        """Return ids of tracks whose time span overlaps the window [start, end].
+
+        A track spans from its earliest to its latest detection. Both window bounds
+        are inclusive, `None` leaves the window open on that side.
+
+        Args:
+            start (datetime | None): start of the window.
+            end (datetime | None): end of the window.
+            track_ids (TrackIdSet | None): restricts the result to these tracks.
+                Defaults to all tracks.
+
+        Returns:
+            TrackIdSet: ids of tracks overlapping the window.
         """
         raise NotImplementedError
 
