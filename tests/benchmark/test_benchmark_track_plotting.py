@@ -4,8 +4,8 @@ Uses the same data and benchmark setup as test_benchmark_otanalytics.py. For eac
 backend and plotter, three steps are measured separately:
 
 - render: plotting the track layer into a TrackImage of the full video frame size
-- encode: composing the layer with the video frame and encoding it as PNG data URL,
-  like LayeredPlotter and NiceGUI's interactive_image do
+- encode: composing the layer with the video frame and encoding it as JPEG data URL,
+  like LayeredPlotter and the CanvasForm of the web UI do
 - transfer: size of the encoded image sent to the browser, stored in extra_info
   together with the transfer time it takes on a 100 Mbit/s connection
 """
@@ -15,7 +15,6 @@ from typing import Callable, Iterator
 
 import cv2
 import pytest
-from nicegui.elements.image import pil_to_base64
 from PIL import Image
 from polars import DataFrame
 from pytest_benchmark.fixture import BenchmarkFixture
@@ -47,6 +46,7 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     TrackPlotter,
     TrackPlotterFactory,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import to_data_url
 from OTAnalytics.plugin_ui.visualization.visualization import (
     ALPHA_ALL_TRACKS_PLOTTER,
     ALPHA_BOUNDING_BOX,
@@ -56,7 +56,6 @@ from OTAnalytics.plugin_ui.visualization.visualization import (
 )
 
 NUMBER_OF_DETECTIONS = 100_000
-NICEGUI_IMAGE_FORMAT = "PNG"
 BITS_PER_BYTE = 8
 CONNECTION_BITS_PER_SECOND = 100_000_000
 MARKER_TRACK_POINT = "o"
@@ -159,7 +158,7 @@ def track_plotter(
 
 def encode(background: Image.Image, layer: TrackImage) -> str:
     composed = Image.alpha_composite(background, layer.as_image().convert("RGBA"))
-    return pil_to_base64(composed, NICEGUI_IMAGE_FORMAT)
+    return to_data_url(composed)
 
 
 class TestBenchmarkTrackPlotting:
