@@ -117,6 +117,7 @@ from OTAnalytics.domain.track import TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
 from OTAnalytics.domain.track_repository import TrackRepository
 from OTAnalytics.domain.video import VideoMetadata
+from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
 from OTAnalytics.plugin_datastore.python_track_store import (
     ByMaxConfidence,
@@ -426,7 +427,7 @@ class TestOTAnalyticsCli:
             PythonTrackDataset(ShapelyTrackGeometryDataset.from_track_dataset)
         )
         section_repository = SectionRepository()
-        event_repository = EventRepository()
+        event_repository = EventRepository(PolarsEventDatasetFactory())
         flow_repository = FlowRepository()
         add_events = AddEvents(event_repository)
 
@@ -534,7 +535,7 @@ class TestOTAnalyticsCli:
         track_geometry_factory = ShapelyTrackGeometryDataset.from_track_dataset
         track_repository = TrackRepository(PythonTrackDataset(track_geometry_factory))
         section_repository = SectionRepository()
-        event_repository = EventRepository()
+        event_repository = EventRepository(PolarsEventDatasetFactory())
         flow_repository = FlowRepository()
         add_events = AddEvents(event_repository)
 

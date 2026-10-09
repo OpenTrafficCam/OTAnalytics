@@ -8,7 +8,7 @@ from polars import DataFrame
 from OTAnalytics.adapter_visualization.color_provider import ColorPaletteProvider
 from OTAnalytics.application.state import TrackViewState
 from OTAnalytics.domain import track
-from OTAnalytics.domain.event import Event
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.filter import Filter, FilterBuilder, FilterElement
 from OTAnalytics.domain.flow import Flow, FlowId, FlowRepository
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
@@ -61,6 +61,7 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     TrackStartEndPointPlotter,
     create_line_segments,
 )
+from tests.utils.event_dataset import FakeSectionIdSet
 from tests.utils.state import observable
 
 
@@ -70,9 +71,8 @@ class TestEventToFlowResolver:
         flow_1 = Mock(spec=Flow)
         flow_1.id = FlowId("flow-1")
         flow_1.start = SectionId("section-1")
-        event_1 = Mock(spec=Event)
-        event_1.section_id = SectionId("section-1")
-        events = [event_1]
+        events = Mock(spec=EventDataset)
+        events.section_ids.return_value = FakeSectionIdSet([SectionId("section-1")])
         event_to_flow = EventToFlowResolver(flow_repository)
         flow_repository.flows_using_section.return_value = [flow_1]
 

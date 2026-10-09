@@ -50,6 +50,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
 from OTAnalytics.domain.track_repository import TrackRepository
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_cli.cli_application import OtAnalyticsCliApplicationStarter
+from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
@@ -137,7 +138,7 @@ class UseCaseProvider:
         self._detection_metadata = detection_metadata
         self._section_repository = SectionRepository()
         self._flow_repository = FlowRepository()
-        self._event_repository = EventRepository()
+        self._event_repository = EventRepository(PolarsEventDatasetFactory())
 
         self._parse_otflow(self._otflow_file)
 

@@ -9,7 +9,7 @@ from OTAnalytics.application.use_cases.export_events import (
     EventExportSpecification,
     EventListExporter,
 )
-from OTAnalytics.domain.event import Event, EventRepository
+from OTAnalytics.domain.event import Event, EventDataset, EventRepository
 from OTAnalytics.domain.flow import Flow, FlowId, FlowListObserver, FlowRepository
 from OTAnalytics.domain.progress import ProgressbarBuilder
 from OTAnalytics.domain.remark import RemarkRepository
@@ -267,11 +267,11 @@ class Datastore:
         """
         self._section_repository.add(section)
 
-    def add_events(self, events: Iterable[Event]) -> None:
+    def add_events(self, events: EventDataset) -> None:
         """Add multiple events to the repository.
 
         Args:
-            events (Iterable[Event]): events to add
+            events (EventDataset): events to add
         """
         self._event_repository.add_all(events)
 

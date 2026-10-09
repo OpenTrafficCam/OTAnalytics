@@ -207,7 +207,7 @@ from OTAnalytics.application.use_cases.video_repository import (
     ClearAllVideos,
     GetAllVideos,
 )
-from OTAnalytics.domain.event import EventRepository
+from OTAnalytics.domain.event import EventDatasetFactory, EventRepository
 from OTAnalytics.domain.filter import FilterElementSettingRestorer
 from OTAnalytics.domain.flow import FlowRepository
 from OTAnalytics.domain.progress import ProgressbarBuilder
@@ -220,6 +220,7 @@ from OTAnalytics.domain.video import VideoRepository
 from OTAnalytics.plugin_datastore.filter_polars_track_dataset import (
     FilterByClassPolarsTrackDataset,
 )
+from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
 from OTAnalytics.plugin_datastore.polars_track_store import (
     POLARS_TRACK_GEOMETRY_FACTORY,
@@ -811,8 +812,12 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         return PythonIntersectionRepository()
 
     @cached_property
+    def event_dataset_factory(self) -> EventDatasetFactory:
+        return PolarsEventDatasetFactory()
+
+    @cached_property
     def event_repository(self) -> EventRepository:
-        return EventRepository()
+        return EventRepository(self.event_dataset_factory)
 
     def _create_event_list_parser(self) -> EventListParser:
         return OtEventListParser()
