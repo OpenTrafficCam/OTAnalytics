@@ -6,7 +6,11 @@ import polars as pl
 import pytest
 
 from OTAnalytics.domain import track
-from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
+from OTAnalytics.domain.geometry import (
+    Coordinate,
+    DirectionVector2D,
+    RelativeOffsetCoordinate,
+)
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import LineSection, Section, SectionId
 from OTAnalytics.domain.track import Track, TrackId
@@ -1462,6 +1466,88 @@ class TestGetSegmentsOfUnsortedDetections:
             ("1", 3, 103.0, 4, 104.0),
             ("2", 3, 203.0, 4, 204.0),
         ]
+
+
+class TestSceneEvents:
+    def test_scene_events_of_each_track(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_unsorted_segment_dataset(track_geometry_factory)
+
+        actual = list(target.scene_events())
+
+        assert [
+            (
+                e.road_user_id,
+                e.event_type,
+                e.frame_number,
+                e.event_coordinate.x,
+                e.direction_vector,
+                e.section_id,
+                e.hostname,
+            )
+            for e in actual
+        ] == [
+            (
+                "1",
+                EventType.ENTER_SCENE,
+                1,
+                101.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+            (
+                "2",
+                EventType.ENTER_SCENE,
+                1,
+                201.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+            (
+                "1",
+                EventType.LEAVE_SCENE,
+                4,
+                104.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+            (
+                "2",
+                EventType.LEAVE_SCENE,
+                4,
+                204.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+        ]
+        assert all(e.interpolated_occurrence == e.occurrence for e in actual)
+        assert all(
+            e.interpolated_event_coordinate == e.event_coordinate for e in actual
+        )
+
+    def test_scene_events_with_geo_columns(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = create_target_segment_geo(
+            create_given_segment_geo(track_geometry_factory)
+        )
+
+        enter, leave = list(target.scene_events())
+
+        assert (enter.geo_x, enter.geo_y) == (GEO_X_VALUES[0], GEO_Y_VALUES[0])
+        assert (leave.geo_x, leave.geo_y) == (GEO_X_VALUES[-1], GEO_Y_VALUES[-1])
+
+    def test_scene_events_of_empty_dataset(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = PolarsTrackDataset(track_geometry_factory)
+
+        assert target.scene_events().is_empty()
 
 
 @dataclass

@@ -358,6 +358,12 @@ class TrackDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def scene_events(self) -> EventDataset:
+        """Create an enter scene event for the first and a leave scene event for the
+        last detection of each track with at least two detections."""
+        raise NotImplementedError
+
+    @abstractmethod
     def get_first_segments(self) -> TrackSegmentDataset:
         """Get first segments of each track."""
         raise NotImplementedError

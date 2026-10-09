@@ -13,6 +13,7 @@ from pandas._typing import ListLike
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import track
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import Section, SectionId
@@ -273,6 +274,8 @@ class PandasDataFrameProvider:
         pass
 
 
+# TODO: Remove this class. It is not used by the application and does not
+#  support creating events since events are stored in a PolarsEventDataset.
 class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
     @property
     def track_ids(self) -> TrackIdSet:
@@ -670,6 +673,9 @@ class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
         for offset in offsets:
             if offset not in self._geometry_datasets.keys():
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
+
+    def scene_events(self) -> EventDataset:
+        raise NotImplementedError
 
     def get_first_segments(self) -> TrackSegmentDataset:
         segments = self.__create_segments()

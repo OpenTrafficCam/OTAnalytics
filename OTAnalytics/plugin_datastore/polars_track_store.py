@@ -24,6 +24,7 @@ from shapely.vectorized import contains
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import track
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import Section, SectionId
@@ -52,6 +53,10 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackSegmentDataset,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_event_store import (
+    PolarsEventDataset,
+    create_scene_events,
+)
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     ROW_ID,
@@ -860,25 +865,38 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
 
     def get_first_segments(self) -> TrackSegmentDataset:
+        return PolarsTrackSegmentDataset(self.__first_segments())
+
+    def get_last_segments(self) -> TrackSegmentDataset:
+        return PolarsTrackSegmentDataset(self.__last_segments())
+
+    def scene_events(self) -> EventDataset:
+        return PolarsEventDataset(
+            pl.concat(
+                [
+                    create_scene_events(self.__first_segments(), EventType.ENTER_SCENE),
+                    create_scene_events(self.__last_segments(), EventType.LEAVE_SCENE),
+                ],
+                how="diagonal_relaxed",
+            )
+        )
+
+    def __first_segments(self) -> pl.DataFrame:
         position = pl.col(LEVEL_OCCURRENCE).rank("ordinal").over(LEVEL_TRACK_ID)
         segments = self.__create_segments(self._dataset.filter(position <= 2))
         if segments.is_empty():
-            return PolarsTrackSegmentDataset(segments)
+            return segments
+        return segments.group_by(LEVEL_TRACK_ID, maintain_order=True).first()
 
-        first_segments = segments.group_by(LEVEL_TRACK_ID, maintain_order=True).first()
-        return PolarsTrackSegmentDataset(first_segments)
-
-    def get_last_segments(self) -> TrackSegmentDataset:
+    def __last_segments(self) -> pl.DataFrame:
         position = pl.col(LEVEL_OCCURRENCE).rank("ordinal").over(LEVEL_TRACK_ID)
         detections = pl.len().over(LEVEL_TRACK_ID)
         segments = self.__create_segments(
             self._dataset.filter(position >= detections - 1)
         )
         if segments.is_empty():
-            return PolarsTrackSegmentDataset(segments)
-
-        last_segments = segments.group_by(LEVEL_TRACK_ID, maintain_order=True).last()
-        return PolarsTrackSegmentDataset(last_segments)
+            return segments
+        return segments.group_by(LEVEL_TRACK_ID, maintain_order=True).last()
 
     def __create_segments(self, detections: pl.DataFrame) -> pl.DataFrame:
         """Create track segments from the given detections of this dataset."""

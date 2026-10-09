@@ -3,7 +3,7 @@ from typing import Any, Iterable, Iterator, Optional
 
 import polars as pl
 
-from OTAnalytics.domain import event
+from OTAnalytics.domain import event, track
 from OTAnalytics.domain.event import (
     Event,
     EventDataset,
@@ -12,6 +12,22 @@ from OTAnalytics.domain.event import (
 )
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
 from OTAnalytics.domain.section import SectionId
+from OTAnalytics.domain.track_dataset.track_dataset import (
+    END_FRAME,
+    END_GEO_X,
+    END_GEO_Y,
+    END_OCCURRENCE,
+    END_VIDEO_NAME,
+    END_X,
+    END_Y,
+    START_FRAME,
+    START_GEO_X,
+    START_GEO_Y,
+    START_OCCURRENCE,
+    START_VIDEO_NAME,
+    START_X,
+    START_Y,
+)
 from OTAnalytics.domain.types import EventType
 
 DIRECTION_VECTOR_X = f"{event.DIRECTION_VECTOR}_X"
@@ -301,3 +317,70 @@ def _to_event(row: dict[str, Any]) -> Event:
         geo_x=row.get(event.GEO_X),
         geo_y=row.get(event.GEO_Y),
     )
+
+
+def normalized_direction(
+    from_x: pl.Expr, from_y: pl.Expr, to_x: pl.Expr, to_y: pl.Expr
+) -> list[pl.Expr]:
+    """Normalised direction vector, (0, 0) if the points are equal or missing."""
+    dx = to_x - from_x
+    dy = to_y - from_y
+    magnitude = (dx**2 + dy**2).sqrt()
+    return [
+        pl.when(magnitude == 0)
+        .then(0.0)
+        .otherwise(dx / magnitude)
+        .fill_null(0.0)
+        .alias(DIRECTION_VECTOR_X),
+        pl.when(magnitude == 0)
+        .then(0.0)
+        .otherwise(dy / magnitude)
+        .fill_null(0.0)
+        .alias(DIRECTION_VECTOR_Y),
+    ]
+
+
+def create_scene_events(segments: pl.DataFrame, event_type: EventType) -> pl.DataFrame:
+    """Create scene events from track segments: enter scene at the start of the
+    first segments, leave scene at the end of the last segments."""
+    if event_type == EventType.ENTER_SCENE:
+        x, y, occurrence, frame, video_name, geo_x, geo_y = (
+            START_X,
+            START_Y,
+            START_OCCURRENCE,
+            START_FRAME,
+            START_VIDEO_NAME,
+            START_GEO_X,
+            START_GEO_Y,
+        )
+    else:
+        x, y, occurrence, frame, video_name, geo_x, geo_y = (
+            END_X,
+            END_Y,
+            END_OCCURRENCE,
+            END_FRAME,
+            END_VIDEO_NAME,
+            END_GEO_X,
+            END_GEO_Y,
+        )
+    columns = [
+        pl.col(track.TRACK_ID).alias(event.ROAD_USER_ID),
+        pl.col(track.TRACK_CLASSIFICATION).alias(event.ROAD_USER_TYPE),
+        pl.col(video_name).str.extract(event.FILE_NAME_PATTERN).alias(event.HOSTNAME),
+        pl.col(occurrence).alias(event.OCCURRENCE),
+        pl.col(frame).cast(pl.Int64).alias(event.FRAME_NUMBER),
+        pl.lit(None, dtype=pl.String).alias(event.SECTION_ID),
+        pl.col(x).alias(EVENT_COORDINATE_X),
+        pl.col(y).alias(EVENT_COORDINATE_Y),
+        pl.lit(event_type.value).alias(event.EVENT_TYPE),
+        *normalized_direction(
+            pl.col(START_X), pl.col(START_Y), pl.col(END_X), pl.col(END_Y)
+        ),
+        pl.col(video_name).alias(event.VIDEO_NAME),
+        pl.col(occurrence).alias(event.INTERPOLATED_OCCURRENCE),
+        pl.col(x).alias(INTERPOLATED_EVENT_COORDINATE_X),
+        pl.col(y).alias(INTERPOLATED_EVENT_COORDINATE_Y),
+    ]
+    if geo_x in segments.columns and geo_y in segments.columns:
+        columns += [pl.col(geo_x).alias(event.GEO_X), pl.col(geo_y).alias(event.GEO_Y)]
+    return segments.select(columns)

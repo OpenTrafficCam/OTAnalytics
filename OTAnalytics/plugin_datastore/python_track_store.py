@@ -8,6 +8,7 @@ from more_itertools import batched
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain.common import DataclassValidation
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track import (
@@ -403,6 +404,8 @@ def build_track(
     return track_builder.build()
 
 
+# TODO: Remove this class. It is not used by the application and does not
+#  support creating events since events are stored in a PolarsEventDataset.
 class PythonTrackDataset(TrackDataset):
     """Pure Python implementation of a TrackDataset."""
 
@@ -724,6 +727,9 @@ class PythonTrackDataset(TrackDataset):
         for offset in offsets:
             if offset not in self._geometry_datasets.keys():
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
+
+    def scene_events(self) -> EventDataset:
+        raise NotImplementedError
 
     def get_first_segments(self) -> TrackSegmentDataset:
         segments = [self.__create_first_segment(track) for track in self.as_list()]

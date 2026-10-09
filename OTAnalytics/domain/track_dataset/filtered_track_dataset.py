@@ -2,6 +2,7 @@ from abc import abstractmethod
 from datetime import datetime
 from typing import Iterator, Optional
 
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track import Track, TrackId
@@ -67,6 +68,9 @@ class FilteredTrackDataset(TrackDataset):
 
     def filter_by_min_detection_length(self, length: int) -> TrackDataset:
         return self._filter().filter_by_min_detection_length(length)
+
+    def scene_events(self) -> EventDataset:
+        return self._filter().scene_events()
 
     def get_first_segments(self) -> TrackSegmentDataset:
         return self._filter().get_first_segments()

@@ -270,6 +270,14 @@ class TestFilteredTrackDataset:
             assert len(result_all_tracks) == 1
             assert_equal_track_properties(result_all_tracks.as_list()[0], car_track)
 
+    def test_scene_events(self) -> None:
+        mocked_datasets = self.get_mocked_datasets([], [])
+        for dataset, mock_other in mocked_datasets:
+            actual = dataset.scene_events()
+
+            mock_other.scene_events.assert_called_once_with()
+            assert actual == mock_other.scene_events.return_value
+
     @pytest.mark.parametrize(
         "include_classes,exclude_classes,expected_track_fixture_name",
         [
