@@ -10,7 +10,11 @@ from OTAnalytics.domain.event import (
     EventDatasetFactory,
     SectionIdSet,
 )
-from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
+from OTAnalytics.domain.geometry import (
+    DirectionVector2D,
+    ImageCoordinate,
+    RelativeOffsetCoordinate,
+)
 from OTAnalytics.domain.section import SectionId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     END_FRAME,
@@ -337,6 +341,107 @@ def normalized_direction(
         .otherwise(dy / magnitude)
         .fill_null(0.0)
         .alias(DIRECTION_VECTOR_Y),
+    ]
+
+
+INSIDE = "inside"
+_OFFSET_X = "_offset_x"
+_OFFSET_Y = "_offset_y"
+_PREVIOUS_INSIDE = "_previous_inside"
+_PREVIOUS_OFFSET_X = "_previous_offset_x"
+_PREVIOUS_OFFSET_Y = "_previous_offset_y"
+_NEXT_OFFSET_X = "_next_offset_x"
+_NEXT_OFFSET_Y = "_next_offset_y"
+
+
+def create_area_events(
+    detections: pl.DataFrame, section_id: SectionId, offset: RelativeOffsetCoordinate
+) -> pl.DataFrame:
+    """Create section enter and leave events of an area from detections holding the
+    boolean column INSIDE.
+
+    A track whose first detection is inside enters the area there; its event
+    coordinate is the detection coordinate without offset and its direction points
+    to the second detection. Every change of INSIDE between two detections creates
+    an enter or leave event at the second detection.
+    """
+    by_track = track.TRACK_ID
+    data = (
+        detections.sort([by_track, track.OCCURRENCE], maintain_order=True)
+        .with_columns(
+            (pl.col(track.X) + offset.x * pl.col(track.W)).alias(_OFFSET_X),
+            (pl.col(track.Y) + offset.y * pl.col(track.H)).alias(_OFFSET_Y),
+        )
+        .with_columns(
+            pl.col(INSIDE).shift(1).over(by_track).alias(_PREVIOUS_INSIDE),
+            pl.col(_OFFSET_X).shift(1).over(by_track).alias(_PREVIOUS_OFFSET_X),
+            pl.col(_OFFSET_Y).shift(1).over(by_track).alias(_PREVIOUS_OFFSET_Y),
+            pl.col(_OFFSET_X).shift(-1).over(by_track).alias(_NEXT_OFFSET_X),
+            pl.col(_OFFSET_Y).shift(-1).over(by_track).alias(_NEXT_OFFSET_Y),
+        )
+    )
+    starts_inside = data.filter(
+        pl.col(_PREVIOUS_INSIDE).is_null() & pl.col(INSIDE)
+    ).select(
+        *_area_event_columns(
+            section_id,
+            event_type=pl.lit(EventType.SECTION_ENTER.value),
+            x=pl.col(track.X),
+            y=pl.col(track.Y),
+            direction=normalized_direction(
+                pl.col(_OFFSET_X),
+                pl.col(_OFFSET_Y),
+                pl.col(_NEXT_OFFSET_X),
+                pl.col(_NEXT_OFFSET_Y),
+            ),
+        )
+    )
+    changes = data.filter(
+        pl.col(_PREVIOUS_INSIDE).is_not_null()
+        & (pl.col(INSIDE) != pl.col(_PREVIOUS_INSIDE))
+    ).select(
+        *_area_event_columns(
+            section_id,
+            event_type=pl.when(pl.col(INSIDE))
+            .then(pl.lit(EventType.SECTION_ENTER.value))
+            .otherwise(pl.lit(EventType.SECTION_LEAVE.value)),
+            x=pl.col(_OFFSET_X),
+            y=pl.col(_OFFSET_Y),
+            direction=normalized_direction(
+                pl.col(_PREVIOUS_OFFSET_X),
+                pl.col(_PREVIOUS_OFFSET_Y),
+                pl.col(_OFFSET_X),
+                pl.col(_OFFSET_Y),
+            ),
+        )
+    )
+    return pl.concat([starts_inside, changes])
+
+
+def _area_event_columns(
+    section_id: SectionId,
+    event_type: pl.Expr,
+    x: pl.Expr,
+    y: pl.Expr,
+    direction: list[pl.Expr],
+) -> list[pl.Expr]:
+    return [
+        pl.col(track.TRACK_ID).alias(event.ROAD_USER_ID),
+        pl.col(track.TRACK_CLASSIFICATION).alias(event.ROAD_USER_TYPE),
+        pl.col(track.VIDEO_NAME)
+        .str.extract(event.FILE_NAME_PATTERN)
+        .alias(event.HOSTNAME),
+        pl.col(track.OCCURRENCE).alias(event.OCCURRENCE),
+        pl.col(track.FRAME).cast(pl.Int64).alias(event.FRAME_NUMBER),
+        pl.lit(section_id.id).alias(event.SECTION_ID),
+        x.cast(pl.Float64).alias(EVENT_COORDINATE_X),
+        y.cast(pl.Float64).alias(EVENT_COORDINATE_Y),
+        event_type.alias(event.EVENT_TYPE),
+        *direction,
+        pl.col(track.VIDEO_NAME).alias(event.VIDEO_NAME),
+        pl.col(track.OCCURRENCE).alias(event.INTERPOLATED_OCCURRENCE),
+        x.cast(pl.Float64).alias(INTERPOLATED_EVENT_COORDINATE_X),
+        y.cast(pl.Float64).alias(INTERPOLATED_EVENT_COORDINATE_Y),
     ]
 
 

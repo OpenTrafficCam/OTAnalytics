@@ -731,6 +731,11 @@ class PythonTrackDataset(TrackDataset):
     def scene_events(self) -> EventDataset:
         raise NotImplementedError
 
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        raise NotImplementedError
+
     def get_first_segments(self) -> TrackSegmentDataset:
         segments = [self.__create_first_segment(track) for track in self.as_list()]
 

@@ -61,6 +61,11 @@ class FilteredTrackDataset(TrackDataset):
     ) -> IntersectionPointsDataset:
         return self._filter().intersection_points(sections, offset)
 
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        return self._filter().area_events(sections, offset)
+
     def contained_by_sections(
         self, sections: list[Section], offset: RelativeOffsetCoordinate
     ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:

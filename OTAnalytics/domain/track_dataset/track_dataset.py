@@ -320,6 +320,15 @@ class TrackDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        """Create section enter and leave events where the tracks enter or leave the
+        given area sections. A track starting inside an area enters it at its first
+        detection."""
+        raise NotImplementedError
+
+    @abstractmethod
     def contained_by_sections(
         self, sections: list[Section], offset: RelativeOffsetCoordinate
     ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:

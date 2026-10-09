@@ -234,218 +234,27 @@ class TestIntersectByIntersectionPoints:
 
 
 class TestIntersectAreaByTrackPoints:
-    def _create_intersector(self) -> IntersectAreaByTrackPoints:
-        return IntersectAreaByTrackPoints(FakeEventDatasetFactory())
-
-    @pytest.fixture
-    def test_case_track_starts_outside_section(
-        self, straight_track: Track
-    ) -> _TestCase:
-        offset = (0.0, 0.5)
-        section = create_section(
-            [(1.5, 0.5), (1.5, 1.5), (2.5, 1.5), (2.5, 0.5), (1.5, 0.5)],
-            SectionType.AREA,
-            offset,
-        )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            straight_track.id: [(section.id, [False, True, False])]
-        }
-        track_dataset.get_for.return_value = straight_track
-        expected_event_coords = [
-            _ExpectedEventCoord.from_detection(
-                straight_track.detections[1], 1, EventType.SECTION_ENTER, offset
-            ),
-            _ExpectedEventCoord.from_detection(
-                straight_track.detections[2], 2, EventType.SECTION_LEAVE, offset
-            ),
+    def test_intersect_combines_the_area_events_of_all_offsets(self) -> None:
+        first = EventBuilder().add_second(1).build_section_event()
+        second = EventBuilder().add_second(2).build_section_event()
+        area_a = Mock(spec=Area)
+        area_a.get_offset.return_value = RelativeOffsetCoordinate(0, 0)
+        area_b = Mock(spec=Area)
+        area_b.get_offset.return_value = RelativeOffsetCoordinate(1, 1)
+        track_dataset = Mock()
+        track_dataset.area_events.side_effect = [
+            FakeEventDataset([first]),
+            FakeEventDataset([second]),
         ]
-        expected_direction_vectors = [(1.0, 0.0), (1.0, 0)]
-        return AreaSectionTestCase(
-            straight_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
+
+        actual = IntersectAreaByTrackPoints(FakeEventDatasetFactory()).intersect(
+            track_dataset, [area_a, area_b]
         )
 
-    @pytest.fixture
-    def test_case_track_starts_inside_section(self, straight_track: Track) -> _TestCase:
-        section = create_section(
-            [(0.5, 0.5), (0.5, 1.5), (1.5, 1.5), (1.5, 0.5), (0.5, 0.5)],
-            SectionType.AREA,
+        assert list(actual) == [first, second]
+        track_dataset.area_events.assert_any_call(
+            [area_a], RelativeOffsetCoordinate(0, 0)
         )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            straight_track.id: [(section.id, [True, False, False])]
-        }
-        track_dataset.get_for.return_value = straight_track
-        expected_event_coords = [
-            _ExpectedEventCoord(0, 1.0, 1.0, EventType.SECTION_ENTER),
-            _ExpectedEventCoord(1, 2.0, 1.0, EventType.SECTION_LEAVE),
-        ]
-        expected_direction_vectors = [(1.0, 0.0), (1.0, 0.0)]
-        return AreaSectionTestCase(
-            straight_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
-        )
-
-    @pytest.fixture
-    def test_case_track_is_inside_section(self, straight_track: Track) -> _TestCase:
-        section = create_section(
-            [(0.0, 0.0), (0.0, 2.0), (4.0, 2.0), (4.0, 0.0), (0.0, 0.0)],
-            SectionType.AREA,
-        )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            straight_track.id: [(section.id, [True, True, True])]
-        }
-        track_dataset.get_for.return_value = straight_track
-        expected_event_coords = [
-            _ExpectedEventCoord(0, 1.0, 1.0, EventType.SECTION_ENTER)
-        ]
-        expected_direction_vectors = [(1.0, 0.0)]
-        return AreaSectionTestCase(
-            straight_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
-        )
-
-    @pytest.fixture
-    def test_case_starts_outside_stays_inside(self, straight_track: Track) -> _TestCase:
-        section = create_section(
-            [(1.5, 0.5), (1.5, 1.5), (4.0, 1.5), (4.0, 0.5), (1.5, 0.5)],
-            SectionType.AREA,
-        )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            straight_track.id: [(section.id, [False, True, True])]
-        }
-        track_dataset.get_for.return_value = straight_track
-        expected_event_coords = [
-            _ExpectedEventCoord(1, 2.0, 1.0, EventType.SECTION_ENTER)
-        ]
-        expected_direction_vectors = [(1.0, 0.0)]
-        return AreaSectionTestCase(
-            straight_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
-        )
-
-    @pytest.fixture
-    def test_case_track_starts_outside_section_multiple_intersections(
-        self, complex_track: Track
-    ) -> _TestCase:
-        pass
-        section = create_section(
-            [(1.5, 0.5), (1.5, 2.5), (2.5, 2.5), (2.5, 0.5), (1.5, 0.5)],
-            SectionType.AREA,
-        )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            complex_track.id: [(section.id, [False, True, True, False, False, True])]
-        }
-        track_dataset.get_for.return_value = complex_track
-        expected_event_coords = [
-            _ExpectedEventCoord(1, 2.0, 1.0, EventType.SECTION_ENTER),
-            _ExpectedEventCoord(3, 1.0, 1.5, EventType.SECTION_LEAVE),
-            _ExpectedEventCoord(5, 2.0, 2.0, EventType.SECTION_ENTER),
-        ]
-        expected_direction_vectors = [(1.0, 0.0), (-1.0, 0), (1.0, 0.0)]
-        return AreaSectionTestCase(
-            complex_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
-        )
-
-    @pytest.fixture
-    def test_case_track_starts_inside_section_multiple_intersections(
-        self, complex_track: Track
-    ) -> _TestCase:
-        pass
-        section = create_section(
-            [(0.5, 0.5), (0.5, 2.5), (1.5, 2.5), (1.5, 0.5), (0.5, 0.5)],
-            SectionType.AREA,
-        )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            complex_track.id: [(section.id, [True, False, False, True, True, False])]
-        }
-        track_dataset.get_for.return_value = complex_track
-        expected_event_coords = [
-            _ExpectedEventCoord(0, 1.0, 1.0, EventType.SECTION_ENTER),
-            _ExpectedEventCoord(1, 2.0, 1.0, EventType.SECTION_LEAVE),
-            _ExpectedEventCoord(3, 1.0, 1.5, EventType.SECTION_ENTER),
-            _ExpectedEventCoord(5, 2.0, 2.0, EventType.SECTION_LEAVE),
-        ]
-        expected_direction_vectors = [(1.0, 0.0), (1.0, 0.0), (-1.0, 0), (1, 0)]
-        return AreaSectionTestCase(
-            complex_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
-        )
-
-    @pytest.fixture
-    def test_case_intersect_closed_track(self, closed_track: Track) -> _TestCase:
-        section = create_section(
-            [(1.5, 0.5), (1.5, 2.0), (2.5, 2.0), (2.5, 0.5), (1.5, 0.5)],
-            SectionType.AREA,
-        )
-        track_dataset = Mock(spec=TrackDataset)
-        track_dataset.contained_by_sections.return_value = {
-            closed_track.id: [(section.id, [False, True, False, False, False])]
-        }
-        track_dataset.get_for.return_value = closed_track
-        expected_event_coords = [
-            _ExpectedEventCoord(1, 2.0, 1.0, EventType.SECTION_ENTER),
-            _ExpectedEventCoord(2, 2.0, 2.0, EventType.SECTION_LEAVE),
-        ]
-        expected_direction_vectors = [(1.0, 0.0), (0.0, 1.0)]
-        return AreaSectionTestCase(
-            closed_track,
-            track_dataset,
-            section,
-            expected_event_coords,
-            expected_direction_vectors,
-        )
-
-    @pytest.mark.parametrize(
-        "test_case_name",
-        [
-            "test_case_track_starts_outside_section",
-            "test_case_track_starts_inside_section",
-            "test_case_track_is_inside_section",
-            "test_case_starts_outside_stays_inside",
-            "test_case_track_starts_outside_section_multiple_intersections",
-            "test_case_track_starts_inside_section_multiple_intersections",
-            "test_case_intersect_closed_track",
-        ],
-    )
-    def test_intersect(
-        self,
-        test_case_name: str,
-        request: pytest.FixtureRequest,
-    ) -> None:
-        test_case: _TestCase
-        test_case = request.getfixturevalue(test_case_name)
-
-        intersector = self._create_intersector()
-        result_events = intersector.intersect(
-            test_case.track_dataset, [test_case.section]
-        )
-
-        test_case.assert_valid(result_events)
 
 
 def test_separate_sections_with_valid_args() -> None:

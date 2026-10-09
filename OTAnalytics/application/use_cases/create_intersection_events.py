@@ -4,23 +4,10 @@ from OTAnalytics.application.analysis.intersect import (
     RunIntersect,
     group_sections_by_offset,
 )
-from OTAnalytics.domain.event import (
-    EventBuilder,
-    EventDataset,
-    EventDatasetFactory,
-    PythonEventDataset,
-    SectionEventBuilder,
-)
-from OTAnalytics.domain.geometry import (
-    RelativeOffsetCoordinate,
-    calculate_direction_vector,
-)
+from OTAnalytics.domain.event import EventDataset, EventDatasetFactory
 from OTAnalytics.domain.intersect import Intersector, IntersectParallelizationStrategy
 from OTAnalytics.domain.section import Area, LineSection, Section
-from OTAnalytics.domain.track_dataset.track_dataset import (
-    IntersectionError,
-    TrackDataset,
-)
+from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
 from OTAnalytics.domain.types import EventType
 
 
@@ -49,115 +36,20 @@ class IntersectByIntersectionPoints(Intersector):
 
 
 class IntersectAreaByTrackPoints(Intersector):
+    """Use the track points inside area sections to create events."""
+
     def __init__(self, event_dataset_factory: EventDatasetFactory) -> None:
         self._event_dataset_factory = event_dataset_factory
 
     def intersect(
         self, track_dataset: TrackDataset, sections: Iterable[Section]
     ) -> EventDataset:
-        event_builder = SectionEventBuilder()
         events = self._event_dataset_factory.empty()
         for offset, section_group in group_sections_by_offset(
             sections, EventType.SECTION_ENTER
         ).items():
-            result = self.__do_intersect(
-                track_dataset, section_group, offset, event_builder
-            )
-            events = events.add_all(result)
+            events = events.add_all(track_dataset.area_events(section_group, offset))
         return events
-
-    def __do_intersect(
-        self,
-        track_dataset: TrackDataset,
-        sections: list[Section],
-        offset: RelativeOffsetCoordinate,
-        event_builder: EventBuilder,
-    ) -> EventDataset:
-        contained_by_sections_result = track_dataset.contained_by_sections(
-            sections, offset
-        )
-
-        events = []
-        for (
-            track_id,
-            contained_by_sections_masks,
-        ) in contained_by_sections_result.items():
-            if not (track := track_dataset.get_for(track_id)):
-                raise IntersectionError(
-                    "Track not found. Unable to create intersection event "
-                    f"for track {track_id}."
-                )
-            track_detections = track.detections
-            for section_id, section_entered_mask in contained_by_sections_masks:
-                event_builder.add_section_id(section_id)
-                event_builder.add_road_user_type(track.classification)
-
-                track_starts_inside_area = section_entered_mask[0]
-                if track_starts_inside_area:
-                    first_detection = track_detections[0]
-                    first_coord = first_detection.get_coordinate(offset)
-                    second_coord = track_detections[1].get_coordinate(offset)
-
-                    event_builder.add_event_type(EventType.SECTION_ENTER)
-                    event_builder.add_direction_vector(
-                        calculate_direction_vector(
-                            first_coord.x,
-                            first_coord.y,
-                            second_coord.x,
-                            second_coord.y,
-                        )
-                    )
-                    event_builder.add_event_coordinate(
-                        first_detection.x, first_detection.y
-                    )
-                    event_builder.add_interpolated_event_coordinate(
-                        first_detection.x, first_detection.y
-                    )
-                    event_builder.add_interpolated_occurrence(
-                        first_detection.occurrence
-                    )
-                    event = event_builder.create_event(first_detection)
-                    events.append(event)
-
-                section_currently_entered = track_starts_inside_area
-                for current_index, current_detection in enumerate(
-                    track_detections[1:], start=1
-                ):
-                    entered = section_entered_mask[current_index]
-                    if section_currently_entered == entered:
-                        continue
-
-                    prev_coord = track_detections[current_index - 1].get_coordinate(
-                        offset
-                    )
-                    current_coord = current_detection.get_coordinate(offset)
-
-                    event_builder.add_direction_vector(
-                        calculate_direction_vector(
-                            prev_coord.x,
-                            prev_coord.y,
-                            current_coord.x,
-                            current_coord.y,
-                        )
-                    )
-                    event_builder.add_event_coordinate(current_coord.x, current_coord.y)
-                    event_builder.add_interpolated_event_coordinate(
-                        current_coord.x, current_coord.y
-                    )
-                    event_builder.add_interpolated_occurrence(
-                        current_detection.occurrence
-                    )
-
-                    if entered:
-                        event_builder.add_event_type(EventType.SECTION_ENTER)
-                    else:
-                        event_builder.add_event_type(EventType.SECTION_LEAVE)
-
-                    event = event_builder.create_event(current_detection)
-                    events.append(event)
-                    section_currently_entered = entered
-
-        return PythonEventDataset(events)
 
 
 class RunCreateIntersectionEvents:

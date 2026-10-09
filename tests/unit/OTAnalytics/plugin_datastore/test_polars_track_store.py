@@ -12,7 +12,7 @@ from OTAnalytics.domain.geometry import (
     RelativeOffsetCoordinate,
 )
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
-from OTAnalytics.domain.section import LineSection, Section, SectionId
+from OTAnalytics.domain.section import Area, LineSection, Section, SectionId
 from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     END_FRAME,
@@ -1548,6 +1548,237 @@ class TestSceneEvents:
         target = PolarsTrackDataset(track_geometry_factory)
 
         assert target.scene_events().is_empty()
+
+
+def _build_area_track(
+    track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY, xs: list[float]
+) -> PolarsTrackDataset:
+    size = len(xs)
+    data: dict = {
+        track.TRACK_ID: ["1"] * size,
+        track.TRACK_CLASSIFICATION: ["car"] * size,
+        track.CLASSIFICATION: ["car"] * size,
+        track.CONFIDENCE: [0.9] * size,
+        track.X: xs,
+        track.Y: [5.0] * size,
+        track.W: [2.0] * size,
+        track.H: [2.0] * size,
+        track.FRAME: list(range(1, size + 1)),
+        track.OCCURRENCE: [
+            datetime(2022, 1, 1, 0, 0, index, tzinfo=timezone.utc)
+            for index in range(size)
+        ],
+        track.INTERPOLATED_DETECTION: [False] * size,
+        track.VIDEO_NAME: [VIDEO_NAME_VALUE] * size,
+        track.INPUT_FILE: [INPUT_FILE_VALUE] * size,
+        track.ORIGINAL_TRACK_ID: ["1"] * size,
+        ottrk_dataformat.FIRST: [index == 0 for index in range(size)],
+        ottrk_dataformat.FINISHED: [index == size - 1 for index in range(size)],
+    }
+    return PolarsTrackDataset.from_dataframe(pl.DataFrame(data), track_geometry_factory)
+
+
+def _area(name: str = "area") -> Area:
+    offset = RelativeOffsetCoordinate(0, 0)
+    return Area(
+        SectionId(name),
+        name,
+        {EventType.SECTION_ENTER: offset, EventType.SECTION_LEAVE: offset},
+        {},
+        [
+            Coordinate(15, 0),
+            Coordinate(25, 0),
+            Coordinate(25, 10),
+            Coordinate(15, 10),
+            Coordinate(15, 0),
+        ],
+    )
+
+
+def _area_events(
+    target: PolarsTrackDataset, *areas: Area
+) -> list[tuple[str, EventType, int, float, DirectionVector2D]]:
+    events = target.area_events(list(areas), RelativeOffsetCoordinate(0, 0))
+    return [
+        (
+            e.section_id.id if e.section_id else "",
+            e.event_type,
+            e.frame_number,
+            e.event_coordinate.x,
+            e.direction_vector,
+        )
+        for e in events
+    ]
+
+
+class TestAreaEvents:
+    def test_enter_and_leave(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [0, 10, 20, 30, 40])
+
+        assert _area_events(target, _area()) == [
+            ("area", EventType.SECTION_ENTER, 3, 20.0, DirectionVector2D(1.0, 0.0)),
+            ("area", EventType.SECTION_LEAVE, 4, 30.0, DirectionVector2D(1.0, 0.0)),
+        ]
+
+    def test_starts_inside(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [20, 30, 40])
+
+        events = list(target.area_events([_area()], RelativeOffsetCoordinate(0, 0)))
+
+        assert [(e.event_type, e.frame_number) for e in events] == [
+            (EventType.SECTION_ENTER, 1),
+            (EventType.SECTION_LEAVE, 2),
+        ]
+        assert events[0].interpolated_occurrence == events[0].occurrence
+        assert events[0].interpolated_event_coordinate == events[0].event_coordinate
+
+    def test_enters_several_times(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [10, 20, 30, 20, 10])
+
+        assert [event[1:3] for event in _area_events(target, _area())] == [
+            (EventType.SECTION_ENTER, 2),
+            (EventType.SECTION_LEAVE, 3),
+            (EventType.SECTION_ENTER, 4),
+            (EventType.SECTION_LEAVE, 5),
+        ]
+
+    def test_never_inside(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [0, 10, 30, 40])
+
+        assert target.area_events([_area()], RelativeOffsetCoordinate(0, 0)).is_empty()
+
+    def test_two_areas(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [0, 10, 20, 30, 40])
+
+        actual = _area_events(target, _area("a"), _area("b"))
+
+        assert [(section, event_type) for section, event_type, *_ in actual] == [
+            ("a", EventType.SECTION_ENTER),
+            ("b", EventType.SECTION_ENTER),
+            ("a", EventType.SECTION_LEAVE),
+            ("b", EventType.SECTION_LEAVE),
+        ]
+
+    def test_single_detection_inside_area(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [20])
+
+        assert _area_events(target, _area()) == [
+            ("area", EventType.SECTION_ENTER, 1, 20.0, DirectionVector2D(0.0, 0.0)),
+        ]
+
+
+def _fixture_area(
+    coordinates: list[tuple[float, float]], offset: tuple[float, float] = (0, 0)
+) -> Area:
+    relative_offset = RelativeOffsetCoordinate(*offset)
+    return Area(
+        SectionId("N"),
+        "N",
+        {EventType.SECTION_ENTER: relative_offset},
+        {},
+        [Coordinate(x, y) for x, y in coordinates],
+    )
+
+
+# Cases of the former Python loop of IntersectAreaByTrackPoints. Each entry holds the
+# track fixture, the area coordinates, the offset and the expected events as tuples of
+# (event type, event x, event y, direction x, direction y).
+_E = EventType.SECTION_ENTER
+_L = EventType.SECTION_LEAVE
+AREA_CASES = {
+    "starts_outside": (
+        "straight_track",
+        [(1.5, 0.5), (1.5, 1.5), (2.5, 1.5), (2.5, 0.5), (1.5, 0.5)],
+        (0.0, 0.5),
+        [(_E, 2.0, 1.25, 1.0, 0.0), (_L, 3.0, 1.25, 1.0, 0.0)],
+    ),
+    "starts_inside": (
+        "straight_track",
+        [(0.5, 0.5), (0.5, 1.5), (1.5, 1.5), (1.5, 0.5), (0.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 1.0, 1.0, 1.0, 0.0), (_L, 2.0, 1.0, 1.0, 0.0)],
+    ),
+    "is_inside": (
+        "straight_track",
+        [(0.0, 0.0), (0.0, 2.0), (4.0, 2.0), (4.0, 0.0), (0.0, 0.0)],
+        (0.0, 0.0),
+        [(_E, 1.0, 1.0, 1.0, 0.0)],
+    ),
+    "starts_outside_stays_inside": (
+        "straight_track",
+        [(1.5, 0.5), (1.5, 1.5), (4.0, 1.5), (4.0, 0.5), (1.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 2.0, 1.0, 1.0, 0.0)],
+    ),
+    "starts_outside_multiple_intersections": (
+        "complex_track",
+        [(1.5, 0.5), (1.5, 2.5), (2.5, 2.5), (2.5, 0.5), (1.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 2.0, 1.0, 1.0, 0.0), (_L, 1.0, 1.5, -1.0, 0.0), (_E, 2.0, 2.0, 1.0, 0.0)],
+    ),
+    "starts_inside_multiple_intersections": (
+        "complex_track",
+        [(0.5, 0.5), (0.5, 2.5), (1.5, 2.5), (1.5, 0.5), (0.5, 0.5)],
+        (0.0, 0.0),
+        [
+            (_E, 1.0, 1.0, 1.0, 0.0),
+            (_L, 2.0, 1.0, 1.0, 0.0),
+            (_E, 1.0, 1.5, -1.0, 0.0),
+            (_L, 2.0, 2.0, 1.0, 0.0),
+        ],
+    ),
+    "closed_track": (
+        "closed_track",
+        [(1.5, 0.5), (1.5, 2.0), (2.5, 2.0), (2.5, 0.5), (1.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 2.0, 1.0, 1.0, 0.0), (_L, 2.0, 2.0, 0.0, 1.0)],
+    ),
+}
+
+
+class TestAreaEventsOfFormerPythonLoop:
+    @pytest.mark.parametrize("case", list(AREA_CASES))
+    def test_area_events(
+        self,
+        case: str,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        fixture_name, coordinates, offset, expected = AREA_CASES[case]
+        given_track: Track = request.getfixturevalue(fixture_name)
+        target = PolarsTrackDataset.from_list([given_track], track_geometry_factory)
+
+        events = target.area_events(
+            [_fixture_area(coordinates, offset)], RelativeOffsetCoordinate(*offset)
+        )
+
+        actual = [
+            (
+                e.event_type,
+                e.event_coordinate.x,
+                e.event_coordinate.y,
+                e.direction_vector.x1,
+                e.direction_vector.x2,
+            )
+            for e in events
+        ]
+        assert actual == expected
+        for e in events:
+            assert e.interpolated_event_coordinate == e.event_coordinate
+            assert e.road_user_type == given_track.classification
+            assert e.geo_x is None and e.geo_y is None
 
 
 @dataclass

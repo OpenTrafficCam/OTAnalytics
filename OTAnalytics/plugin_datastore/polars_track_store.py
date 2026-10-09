@@ -54,7 +54,9 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_event_store import (
+    INSIDE,
     PolarsEventDataset,
+    create_area_events,
     create_scene_events,
 )
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
@@ -821,6 +823,22 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 )
             )
         return result
+
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        events: EventDataset = PolarsEventDataset()
+        if self._dataset.is_empty():
+            return events
+        for _section in sections:
+            inside = self.__calculate_contains_by_section_mask(_section)
+            if not inside.any():
+                continue
+            detections = self._dataset.with_columns(pl.Series(INSIDE, inside))
+            events = events.add_all(
+                PolarsEventDataset(create_area_events(detections, _section.id, offset))
+            )
+        return events
 
     def __calculate_contains_by_section_mask(self, section: Section) -> numpy.ndarray:
         section_geom = area_section_to_shapely(section)
