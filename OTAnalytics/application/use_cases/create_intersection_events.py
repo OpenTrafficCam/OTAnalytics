@@ -1,4 +1,4 @@
-from typing import Callable, Iterable, Protocol
+from typing import Iterable, Protocol
 
 from OTAnalytics.application.analysis.intersect import (
     RunIntersect,
@@ -7,11 +7,11 @@ from OTAnalytics.application.analysis.intersect import (
 from OTAnalytics.domain.event import (
     EventBuilder,
     EventDataset,
+    EventDatasetFactory,
     PythonEventDataset,
     SectionEventBuilder,
 )
 from OTAnalytics.domain.geometry import (
-    DirectionVector2D,
     RelativeOffsetCoordinate,
     calculate_direction_vector,
 )
@@ -30,67 +30,41 @@ class IntersectByIntersectionPoints(Intersector):
     This strategy is intended to be used with LineSections.
     """
 
-    def __init__(
-        self,
-        calculate_direction_vector_: Callable[
-            [float, float, float, float], DirectionVector2D
-        ] = calculate_direction_vector,
-    ) -> None:
-        self._calculate_direction_vector = calculate_direction_vector_
+    def __init__(self, event_dataset_factory: EventDatasetFactory) -> None:
+        self._event_dataset_factory = event_dataset_factory
 
     def intersect(
-        self,
-        track_dataset: TrackDataset,
-        sections: Iterable[Section],
-        event_builder: EventBuilder,
+        self, track_dataset: TrackDataset, sections: Iterable[Section]
     ) -> EventDataset:
-        sections_grouped_by_offset = group_sections_by_offset(
+        events = self._event_dataset_factory.empty()
+        for offset, section_group in group_sections_by_offset(
             sections, EventType.SECTION_ENTER
-        )
-        event_dataset = PythonEventDataset()
-        for offset, section_group in sections_grouped_by_offset.items():
-            result = self.__do_intersect(
-                track_dataset, section_group, offset, event_builder
+        ).items():
+            events = events.add_all(
+                track_dataset.intersection_points(section_group, offset).create_events(
+                    offset
+                )
             )
-            event_dataset.extend(result)
-        return event_dataset
-
-    def __do_intersect(
-        self,
-        track_dataset: TrackDataset,
-        sections: list[Section],
-        offset: RelativeOffsetCoordinate,
-        event_builder: EventBuilder,
-    ) -> EventDataset:
-        intersection_result = track_dataset.intersection_points(sections, offset)
-        return intersection_result.create_events(offset, event_builder)
+        return events
 
 
 class IntersectAreaByTrackPoints(Intersector):
-    def __init__(
-        self,
-        calculate_direction_vector_: Callable[
-            [float, float, float, float], DirectionVector2D
-        ] = calculate_direction_vector,
-    ) -> None:
-        self._calculate_direction_vector = calculate_direction_vector_
+    def __init__(self, event_dataset_factory: EventDatasetFactory) -> None:
+        self._event_dataset_factory = event_dataset_factory
 
     def intersect(
-        self,
-        track_dataset: TrackDataset,
-        sections: Iterable[Section],
-        event_builder: EventBuilder,
+        self, track_dataset: TrackDataset, sections: Iterable[Section]
     ) -> EventDataset:
-        sections_grouped_by_offset = group_sections_by_offset(
+        event_builder = SectionEventBuilder()
+        events = self._event_dataset_factory.empty()
+        for offset, section_group in group_sections_by_offset(
             sections, EventType.SECTION_ENTER
-        )
-        event_dataset = PythonEventDataset()
-        for offset, section_group in sections_grouped_by_offset.items():
+        ).items():
             result = self.__do_intersect(
                 track_dataset, section_group, offset, event_builder
             )
-            event_dataset.extend(result)
-        return event_dataset
+            events = events.add_all(result)
+        return events
 
     def __do_intersect(
         self,
@@ -126,7 +100,7 @@ class IntersectAreaByTrackPoints(Intersector):
 
                     event_builder.add_event_type(EventType.SECTION_ENTER)
                     event_builder.add_direction_vector(
-                        self._calculate_direction_vector(
+                        calculate_direction_vector(
                             first_coord.x,
                             first_coord.y,
                             second_coord.x,
@@ -135,6 +109,12 @@ class IntersectAreaByTrackPoints(Intersector):
                     )
                     event_builder.add_event_coordinate(
                         first_detection.x, first_detection.y
+                    )
+                    event_builder.add_interpolated_event_coordinate(
+                        first_detection.x, first_detection.y
+                    )
+                    event_builder.add_interpolated_occurrence(
+                        first_detection.occurrence
                     )
                     event = event_builder.create_event(first_detection)
                     events.append(event)
@@ -153,7 +133,7 @@ class IntersectAreaByTrackPoints(Intersector):
                     current_coord = current_detection.get_coordinate(offset)
 
                     event_builder.add_direction_vector(
-                        self._calculate_direction_vector(
+                        calculate_direction_vector(
                             prev_coord.x,
                             prev_coord.y,
                             current_coord.x,
@@ -187,28 +167,21 @@ class RunCreateIntersectionEvents:
         intersect_area_section: Intersector,
         track_dataset: TrackDataset,
         sections: Iterable[Section],
-        event_builder: SectionEventBuilder,
     ):
         self._intersect_line_section = intersect_line_section
         self._intersect_area_section = intersect_area_section
         self._track_dataset = track_dataset
         self._sections = sections
-        self._event_builder = event_builder
 
     def create(self) -> EventDataset:
-        event_dataset = PythonEventDataset()
         line_sections, area_sections = separate_sections(self._sections)
-        event_dataset.extend(
-            self._intersect_line_section.intersect(
-                self._track_dataset, line_sections, self._event_builder
-            )
+        line_events = self._intersect_line_section.intersect(
+            self._track_dataset, line_sections
         )
-        event_dataset.extend(
-            self._intersect_area_section.intersect(
-                self._track_dataset, area_sections, self._event_builder
-            )
+        area_events = self._intersect_area_section.intersect(
+            self._track_dataset, area_sections
         )
-        return event_dataset
+        return line_events.add_all(area_events)
 
 
 class GetTracks(Protocol):
@@ -220,9 +193,11 @@ class BatchedTracksRunIntersect(RunIntersect):
         self,
         intersect_parallelizer: IntersectParallelizationStrategy,
         get_tracks: GetTracks,
+        event_dataset_factory: EventDatasetFactory,
     ) -> None:
         self._intersect_parallelizer = intersect_parallelizer
         self._get_tracks = get_tracks
+        self._event_dataset_factory = event_dataset_factory
 
     def __call__(self, sections: Iterable[Section]) -> EventDataset:
         filtered_tracks = self._get_tracks.as_dataset()
@@ -233,22 +208,31 @@ class BatchedTracksRunIntersect(RunIntersect):
         batches = filtered_tracks.split(self._intersect_parallelizer.num_processes)
 
         tasks = [(batch, sections) for batch in batches]
-        return self._intersect_parallelizer.execute(_create_events, tasks)
+        return self._intersect_parallelizer.execute(
+            CreateEventsTask(self._event_dataset_factory), tasks
+        )
 
 
-def _create_events(tracks: TrackDataset, sections: Iterable[Section]) -> EventDataset:
-    event_dataset = PythonEventDataset()
-    event_builder = SectionEventBuilder()
+class CreateEventsTask:
+    """Creates the events of a batch of tracks. It can be pickled to run in a
+    worker process."""
 
-    create_intersection_events = RunCreateIntersectionEvents(
-        intersect_line_section=IntersectByIntersectionPoints(),
-        intersect_area_section=IntersectAreaByTrackPoints(),
-        track_dataset=tracks,
-        sections=sections,
-        event_builder=event_builder,
-    )
-    event_dataset.extend(create_intersection_events.create())
-    return event_dataset
+    def __init__(self, event_dataset_factory: EventDatasetFactory) -> None:
+        self._event_dataset_factory = event_dataset_factory
+
+    def __call__(
+        self, tracks: TrackDataset, sections: Iterable[Section]
+    ) -> EventDataset:
+        return RunCreateIntersectionEvents(
+            intersect_line_section=IntersectByIntersectionPoints(
+                self._event_dataset_factory
+            ),
+            intersect_area_section=IntersectAreaByTrackPoints(
+                self._event_dataset_factory
+            ),
+            track_dataset=tracks,
+            sections=sections,
+        ).create()
 
 
 def separate_sections(

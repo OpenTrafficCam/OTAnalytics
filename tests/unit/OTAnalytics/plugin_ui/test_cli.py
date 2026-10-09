@@ -119,10 +119,11 @@ from OTAnalytics.domain.track_repository import TrackRepository
 from OTAnalytics.domain.video import VideoMetadata
 from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
-from OTAnalytics.plugin_datastore.python_track_store import (
-    ByMaxConfidence,
-    PythonTrackDataset,
+from OTAnalytics.plugin_datastore.polars_track_store import (
+    PolarsByMaxConfidence,
+    PolarsTrackDataset,
 )
+from OTAnalytics.plugin_datastore.python_track_store import ByMaxConfidence
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
 )
@@ -424,7 +425,11 @@ class TestOTAnalyticsCli:
 
     def cli_dependencies_old(self) -> dict[str, Any]:
         track_repository = TrackRepository(
-            PythonTrackDataset(ShapelyTrackGeometryDataset.from_track_dataset)
+            PolarsTrackDataset.from_list(
+                [],
+                PolarsTrackGeometryDataset.from_track_dataset,
+                PolarsByMaxConfidence(),
+            )
         )
         section_repository = SectionRepository()
         event_repository = EventRepository(PolarsEventDatasetFactory())
@@ -442,8 +447,9 @@ class TestOTAnalyticsCli:
         clear_all_events = ClearAllEvents(event_repository)
         create_intersection_events = SimpleCreateIntersectionEvents(
             BatchedTracksRunIntersect(
-                MultiprocessingIntersectParallelization(),
+                MultiprocessingIntersectParallelization(PolarsEventDatasetFactory()),
                 get_all_tracks,
+                PolarsEventDatasetFactory(),
             ),
             section_repository.get_all,
             add_events,
@@ -532,8 +538,14 @@ class TestOTAnalyticsCli:
 
     @pytest.fixture
     def cli_dependencies(self) -> dict[str, Any]:
-        track_geometry_factory = ShapelyTrackGeometryDataset.from_track_dataset
-        track_repository = TrackRepository(PythonTrackDataset(track_geometry_factory))
+        track_geometry_factory = PolarsTrackGeometryDataset.from_track_dataset
+        track_repository = TrackRepository(
+            PolarsTrackDataset.from_list(
+                [],
+                track_geometry_factory,
+                PolarsByMaxConfidence(),
+            )
+        )
         section_repository = SectionRepository()
         event_repository = EventRepository(PolarsEventDatasetFactory())
         flow_repository = FlowRepository()
@@ -550,8 +562,9 @@ class TestOTAnalyticsCli:
         clear_all_events = ClearAllEvents(event_repository)
         create_intersection_events = SimpleCreateIntersectionEvents(
             BatchedTracksRunIntersect(
-                MultiprocessingIntersectParallelization(),
+                MultiprocessingIntersectParallelization(PolarsEventDatasetFactory()),
                 get_all_tracks,
+                PolarsEventDatasetFactory(),
             ),
             section_repository.get_all,
             add_events,

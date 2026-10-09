@@ -1,6 +1,5 @@
 import math
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Iterable, Iterator, Optional, Sequence
 
 import polars as pl
@@ -8,20 +7,8 @@ import polars as pl
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import event, track
 from OTAnalytics.domain.common import DataclassValidation
-from OTAnalytics.domain.event import (
-    SECTION_ID,
-    Event,
-    EventBuilder,
-    EventDataset,
-    SectionEventBuilder,
-    SectionIdSet,
-)
-from OTAnalytics.domain.geometry import (
-    Coordinate,
-    DirectionVector2D,
-    ImageCoordinate,
-    RelativeOffsetCoordinate,
-)
+from OTAnalytics.domain.event import SECTION_ID, EventDataset
+from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata, pixel_to_geo
 from OTAnalytics.domain.section import Section, SectionId, SectionType
 from OTAnalytics.domain.track import (
@@ -65,6 +52,15 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_event_store import (
+    DIRECTION_VECTOR_X,
+    DIRECTION_VECTOR_Y,
+    EVENT_COORDINATE_X,
+    EVENT_COORDINATE_Y,
+    INTERPOLATED_EVENT_COORDINATE_X,
+    INTERPOLATED_EVENT_COORDINATE_Y,
+    PolarsEventDataset,
+)
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 
 MAGNITUDE = "magnitude"
@@ -98,13 +94,6 @@ NON_PARALLEL = "non_parallel"
 UA = "ua"
 UB = "ub"
 
-# Column names for events
-DIRECTION_VECTOR_X = f"{event.DIRECTION_VECTOR}_X"
-DIRECTION_VECTOR_Y = f"{event.DIRECTION_VECTOR}_Y"
-EVENT_COORDINATE_X = f"{event.EVENT_COORDINATE}_X"
-EVENT_COORDINATE_Y = f"{event.EVENT_COORDINATE}_Y"
-INTERPOLATED_EVENT_COORDINATE_X = f"{event.INTERPOLATED_EVENT_COORDINATE}_X"
-INTERPOLATED_EVENT_COORDINATE_Y = f"{event.INTERPOLATED_EVENT_COORDINATE}_Y"
 GEO_SEGMENT_COLUMNS = [START_GEO_X, START_GEO_Y, END_GEO_X, END_GEO_Y]
 
 
@@ -692,95 +681,6 @@ def get_section_offset(section: Section) -> RelativeOffsetCoordinate:
     raise ValueError(f"Section {section.id} has no offset")
 
 
-class PolarsEventDataset(EventDataset):
-
-    def __init__(self, events: Optional[pl.DataFrame] = None) -> None:
-        if events is None:
-            self._events = pl.DataFrame()
-        else:
-            self._events = events
-
-    def __iter__(self) -> Iterator[Event]:
-        for row in self._events.iter_rows(named=True):
-            yield Event(
-                road_user_id=row[event.ROAD_USER_ID],
-                road_user_type=row[event.ROAD_USER_TYPE],
-                hostname=row[event.HOSTNAME],
-                occurrence=row[event.OCCURRENCE],
-                frame_number=row[event.FRAME_NUMBER],
-                section_id=(
-                    SectionId(row[event.SECTION_ID]) if row[event.SECTION_ID] else None
-                ),
-                event_coordinate=ImageCoordinate(
-                    row[EVENT_COORDINATE_X], row[EVENT_COORDINATE_Y]
-                ),
-                event_type=EventType.parse(row[event.EVENT_TYPE]),
-                direction_vector=DirectionVector2D(
-                    row[DIRECTION_VECTOR_X], row[DIRECTION_VECTOR_Y]
-                ),
-                video_name=row[event.VIDEO_NAME],
-                interpolated_occurrence=row[event.INTERPOLATED_OCCURRENCE],
-                interpolated_event_coordinate=ImageCoordinate(
-                    row[INTERPOLATED_EVENT_COORDINATE_X],
-                    row[INTERPOLATED_EVENT_COORDINATE_Y],
-                ),
-                geo_x=row.get(event.GEO_X),
-                geo_y=row.get(event.GEO_Y),
-            )
-
-    def __len__(self) -> int:
-        return len(self._events)
-
-    def __add__(self, other: "EventDataset") -> "EventDataset":
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def __eq__(self, other: object) -> bool:
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def extend(self, other: "EventDataset") -> None:
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def append(self, event: Event) -> None:
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def is_empty(self) -> bool:
-        return self._events.is_empty()
-
-    # TODO: Replaced by the event store in polars_event_store.
-    def add_all(self, other: "EventDataset") -> "EventDataset":
-        raise NotImplementedError
-
-    def filter(
-        self,
-        start_date: Optional[datetime] = None,
-        end_date: Optional[datetime] = None,
-        sections: Optional[Iterable[SectionId]] = None,
-        event_types: Optional[Iterable[EventType]] = None,
-        road_user_ids: Optional[Iterable[str]] = None,
-    ) -> "EventDataset":
-        raise NotImplementedError
-
-    def remove(
-        self,
-        sections: Optional[Iterable[SectionId]] = None,
-        road_user_ids: Optional[Iterable[str]] = None,
-    ) -> "EventDataset":
-        raise NotImplementedError
-
-    def section_ids(self) -> SectionIdSet:
-        raise NotImplementedError
-
-    def first_after(self, date: datetime) -> Optional[Event]:
-        raise NotImplementedError
-
-    def last_before(self, date: datetime) -> Optional[Event]:
-        raise NotImplementedError
-
-
 class PolarsIntersectionPointsDataset(IntersectionPointsDataset):
 
     def __init__(self, points: Optional[pl.DataFrame] = None) -> None:
@@ -810,11 +710,7 @@ class PolarsIntersectionPointsDataset(IntersectionPointsDataset):
     def __contains__(self, track_id: TrackId) -> bool:
         raise NotImplementedError
 
-    def create_events(
-        self,
-        offset: RelativeOffsetCoordinate,
-        event_builder: EventBuilder = SectionEventBuilder(),
-    ) -> EventDataset:
+    def create_events(self, offset: RelativeOffsetCoordinate) -> EventDataset:
         if self.empty:
             return PolarsEventDataset()
         events = (

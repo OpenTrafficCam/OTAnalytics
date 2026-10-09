@@ -892,9 +892,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
     def intersect(self) -> RunIntersect:
         return BatchedTracksRunIntersect(
             intersect_parallelizer=MultiprocessingIntersectParallelization(
-                self.run_config.num_processes
+                self.event_dataset_factory, self.run_config.num_processes
             ),
             get_tracks=self.get_all_tracks,
+            event_dataset_factory=self.event_dataset_factory,
         )
 
     @cached_property
