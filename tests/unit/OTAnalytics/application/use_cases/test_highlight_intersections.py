@@ -1,5 +1,5 @@
-from datetime import datetime
-from unittest.mock import Mock, PropertyMock, call, patch
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -44,7 +44,7 @@ from OTAnalytics.domain.event import Event, EventRepository
 from OTAnalytics.domain.filter import FilterElement
 from OTAnalytics.domain.flow import Flow, FlowId, FlowRepository
 from OTAnalytics.domain.section import Section, SectionId
-from OTAnalytics.domain.track import Detection, Track, TrackId
+from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     EmptyTrackIdSet,
     TrackIdSet,
@@ -53,7 +53,12 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
 from OTAnalytics.domain.track_id_provider import TrackIdProvider
 from OTAnalytics.domain.track_repository import TrackRepository
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
+)
 
 
 @pytest.fixture
@@ -405,219 +410,84 @@ class TestTracksAssignedToSelectedFlows:
 
 
 class TestTracksOverlapOccurrenceWindow:
+    # car_track has detections at second 1 and 2, pedestrian_track at second 1 to 3.
+    @pytest.fixture
+    def track_repository(
+        self, car_track: Track, pedestrian_track: Track
+    ) -> TrackRepository:
+        return TrackRepository(
+            PolarsTrackDataset.from_list(
+                [car_track, pedestrian_track],
+                PolarsTrackGeometryDataset.from_track_dataset,
+            )
+        )
+
+    @staticmethod
+    def _filtering(start: datetime | None, end: datetime | None) -> TrackViewState:
+        track_view_state = TrackViewState()
+        track_view_state.filter_element.set(
+            FilterElement(DateRange(start, end), classifications=None)
+        )
+        return track_view_state
+
+    @staticmethod
+    def _second(second: float) -> datetime:
+        return datetime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=second)
+
+    @staticmethod
+    def _ids_of(track_ids: TrackIdSet) -> set[TrackId]:
+        return set(track_ids)
+
     @pytest.mark.parametrize(
-        "start_1,end_1,start_2,end_2,expected",
+        "start,end,expected",
         [
-            (
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-                datetime(2020, 1, 1, 14, 30),
-                datetime(2020, 1, 1, 15),
-                False,
-            ),
-            (
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 13, 30),
-                True,
-            ),
-            (
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-                datetime(2020, 1, 1, 13, 30),
-                datetime(2020, 1, 1, 14),
-                True,
-            ),
-            (
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-                datetime(2020, 1, 1, 13, 30),
-                datetime(2020, 1, 1, 14, 30),
-                True,
-            ),
-            (
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-                datetime(2020, 1, 1, 14, 00),
-                datetime(2020, 1, 1, 14, 30),
-                True,
-            ),
+            (2.5, 4, {"2"}),
+            (3, 4, {"2"}),
+            (0, 1, {"1", "2"}),
+            (4, 5, set()),
+            (None, 1, {"1", "2"}),
+            (2.5, None, {"2"}),
+            (None, None, {"1", "2"}),
         ],
     )
-    def test_has_overlap(
+    def test_get_ids_of_tracks_overlapping_date_filter(
         self,
-        start_1: datetime,
-        end_1: datetime,
-        start_2: datetime,
-        end_2: datetime,
-        expected: bool,
+        track_repository: TrackRepository,
+        start: float | None,
+        end: float | None,
+        expected: set[str],
     ) -> None:
-        assert (
-            TracksOverlapOccurrenceWindow._has_overlap(start_1, end_1, start_2, end_2)
-            == expected
+        id_provider = TracksOverlapOccurrenceWindow(
+            track_repository,
+            self._filtering(
+                None if start is None else self._second(start),
+                None if end is None else self._second(end),
+            ),
         )
-        assert (
-            TracksOverlapOccurrenceWindow._has_overlap(start_2, end_2, start_1, end_1)
-            == expected
-        )
 
-    def test_has_overlap_wrong_order_of_arguments(self) -> None:
-        start_1 = datetime(2022, 1, 2)
-        start_2 = datetime(2022, 1, 1)
-        end_1 = datetime(2022, 1, 3)
-        end_2 = datetime(2022, 1, 4)
-        with pytest.raises(
-            ValueError, match="start_1 needs to be lesser equal than end_1."
-        ):
-            TracksOverlapOccurrenceWindow._has_overlap(
-                start_1,
-                start_2,
-                end_1,
-                end_2,
-            )
-        with pytest.raises(
-            ValueError, match="start_2 needs to be lesser equal than end_2."
-        ):
-            TracksOverlapOccurrenceWindow._has_overlap(
-                start_2,
-                start_1,
-                end_2,
-                end_1,
-            )
+        result = id_provider.get_ids()
 
-    def test_get_ids(self) -> None:
-        track_repository = Mock(spec=TrackRepository)
-        track_view_state = Mock(spec=TrackViewState)
-        track_id_set = Mock(spec=TrackIdSet)
-        mock_factory = Mock(spec=TrackIdSetFactory)
-        mock_factory.create.return_value = track_id_set
-        first_id = Mock(spec=TrackId)
-        tracks = [Mock(spec=Track), None]
-        track_repository.get_all.return_value = tracks
+        assert self._ids_of(result) == {TrackId(track_id) for track_id in expected}
 
-        with patch.object(
-            TracksOverlapOccurrenceWindow, "_filter", return_value={first_id}
-        ):
-            id_provider = TracksOverlapOccurrenceWindow(
-                track_repository, track_view_state, mock_factory
-            )
-            result_ids = id_provider.get_ids()
-
-            assert result_ids == track_id_set
-            track_repository.get_all.assert_called_once()
-            mock_factory.create.assert_called_once_with({first_id})
-
-    def test_get_ids_as_decorator(self) -> None:
-        track_repository = Mock(spec=TrackRepository)
-        track_view_state = Mock(spec=TrackViewState)
-        track_id_set = Mock(spec=TrackIdSet)
-        mock_factory = Mock(spec=TrackIdSetFactory)
-        mock_factory.create.return_value = track_id_set
-        first_id = Mock(spec=TrackId)
-        track_ids = [first_id, Mock(spec=TrackId)]
-        tracks = [Mock(spec=Track), None]
-        track_repository.get_for.side_effect = tracks
+    def test_get_ids_restricted_to_other(
+        self, track_repository: TrackRepository, car_track: Track
+    ) -> None:
         other = Mock(spec=TrackIdProvider)
-        other.get_ids.return_value = track_ids
+        other.get_ids.return_value = PolarsTrackIdSet([car_track.id])
+        id_provider = TracksOverlapOccurrenceWindow(
+            track_repository, self._filtering(self._second(0), self._second(4)), other
+        )
 
-        with patch.object(
-            TracksOverlapOccurrenceWindow, "_filter", return_value={first_id}
-        ):
-            id_provider = TracksOverlapOccurrenceWindow(
-                track_repository,
-                track_view_state,
-                other=other,
-                track_id_set_factory=mock_factory,
-            )
-            result_ids = id_provider.get_ids()
+        result = id_provider.get_ids()
 
-            assert result_ids == track_id_set
-            assert track_repository.get_for.call_args_list == [
-                call(id) for id in track_ids
-            ]
-            mock_factory.create.assert_called_once_with({first_id})
+        assert self._ids_of(result) == {car_track.id}
 
-    @pytest.mark.parametrize(
-        (
-            "filter_start,filter_end,"
-            "expected_has_overlap_filter_start,expected_has_overlap_filter_end,"
-        ),
-        [
-            (datetime(2020, 1, 1, 13), None, datetime(2020, 1, 1, 13), datetime.max),
-            (None, datetime(2020, 1, 1, 14), datetime.min, datetime(2020, 1, 1, 14)),
-            (
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-                datetime(2020, 1, 1, 13),
-                datetime(2020, 1, 1, 14),
-            ),
-            (None, None, datetime.min, datetime.max),
-        ],
-    )
-    def test_filter(
-        self,
-        filter_start: datetime | None,
-        filter_end: datetime | None,
-        expected_has_overlap_filter_start: datetime,
-        expected_has_overlap_filter_end: datetime,
+    def test_get_ids_with_date_filter_ending_before_its_start(
+        self, track_repository: TrackRepository
     ) -> None:
-        track_repository = Mock(spec=TrackRepository)
+        id_provider = TracksOverlapOccurrenceWindow(
+            track_repository, self._filtering(self._second(2), self._second(1))
+        )
 
-        filter_element = Mock(spec=FilterElement)
-        filter_element.date_range = DateRange(filter_start, filter_end)
-
-        track_view_state = Mock(spec=TrackViewState)
-        observable_property = Mock(spec=ObservableProperty)
-        observable_property.get.return_value = filter_element
-        track_view_state.filter_element = observable_property
-
-        mock_factory = Mock(spec=TrackIdSetFactory)
-
-        start_detection = Mock(spec=Detection)
-        start_time = datetime(2020, 1, 1, 13)
-        start_detection.occurrence = start_time
-
-        end_detection = Mock(spec=Detection)
-        end_time = datetime(2020, 1, 1, 13, 30)
-        end_detection.occurrence = end_time
-
-        with (
-            patch.object(
-                TracksOverlapOccurrenceWindow, "_has_overlap", return_value=True
-            ) as mock_has_overlap,
-            patch(
-                "OTAnalytics.application.use_cases.highlight_intersections.Track.start",
-                new_callable=PropertyMock,
-                return_value=start_time,
-            ) as mock_start,
-            patch(
-                "OTAnalytics.application.use_cases.highlight_intersections.Track.end",
-                new_callable=PropertyMock,
-                return_value=end_time,
-            ) as mock_end,
-        ):
-            track_id = TrackId("1")
-            track = Mock(spec=Track)
-            track.id = track_id
-            track.start.return_value = start_detection
-            track.end.return_value = end_detection
-
-            id_provider = TracksOverlapOccurrenceWindow(
-                track_repository, track_view_state, mock_factory
-            )
-            result_ids = id_provider._filter([track])
-
-            assert result_ids == {track_id}
-            mock_start.assert_called_once()
-            mock_end.assert_called_once()
-            if filter_start or filter_end:
-                mock_has_overlap.assert_called_once_with(
-                    expected_has_overlap_filter_start,
-                    expected_has_overlap_filter_end,
-                    track.start,
-                    track.end,
-                )
-            else:
-                mock_has_overlap.assert_not_called()
-            mock_factory.create.assert_not_called()
+        with pytest.raises(ValueError, match="start date must not be after end date"):
+            id_provider.get_ids()

@@ -767,7 +767,6 @@ class VisualizationBuilder:
                 other=id_filter,
                 track_repository=self._track_repository,
                 track_view_state=self._track_view_state,
-                track_id_set_factory=self._track_id_set_factory,
             ),
         )
 
@@ -848,7 +847,6 @@ class VisualizationBuilder:
                 ),
                 track_repository=self._track_repository,
                 track_view_state=self._track_view_state,
-                track_id_set_factory=self._track_id_set_factory,
             ),
         )
 
@@ -903,7 +901,6 @@ class VisualizationBuilder:
                 ),
                 track_repository=self._track_repository,
                 track_view_state=self._track_view_state,
-                track_id_set_factory=self._track_id_set_factory,
             ),
         )
 
