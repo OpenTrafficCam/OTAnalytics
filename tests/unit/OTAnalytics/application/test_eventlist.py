@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from OTAnalytics.application.eventlist import SceneActionDetector, SceneEventListBuilder
-from OTAnalytics.domain.event import Event, EventDataset, EventType, PythonEventDataset
+from OTAnalytics.domain.event import Event, EventType, PythonEventDataset
 from OTAnalytics.domain.geometry import (
     Coordinate,
     ImageCoordinate,
@@ -175,13 +175,13 @@ class TestSceneActionDetector:
         last_segments.apply.assert_called_once()
 
 
-def create_expected_events(track: Track) -> EventDataset:
+def create_expected_events(track: Track) -> PythonEventDataset:
     return create_expected_enter_scene_events(
         track
     ) + create_expected_leave_scene_events(track)
 
 
-def create_expected_leave_scene_events(track: Track) -> EventDataset:
+def create_expected_leave_scene_events(track: Track) -> PythonEventDataset:
     occurrence = track.last_detection.occurrence
     event_coordinate = ImageCoordinate(track.last_detection.x, track.last_detection.y)
     return PythonEventDataset(
@@ -209,7 +209,7 @@ def create_expected_leave_scene_events(track: Track) -> EventDataset:
     )
 
 
-def create_expected_enter_scene_events(track: Track) -> EventDataset:
+def create_expected_enter_scene_events(track: Track) -> PythonEventDataset:
     event_coordinate = ImageCoordinate(track.first_detection.x, track.first_detection.y)
     occurrence = track.first_detection.occurrence
 

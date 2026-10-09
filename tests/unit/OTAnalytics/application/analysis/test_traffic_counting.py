@@ -66,7 +66,7 @@ from OTAnalytics.application.use_cases.create_road_user_assignments import (
 from OTAnalytics.application.use_cases.event_repository import GetAllEnterSectionEvents
 from OTAnalytics.application.use_cases.flow_repository import GetAllFlows
 from OTAnalytics.application.use_cases.section_repository import GetSectionsById
-from OTAnalytics.domain.event import Event, EventRepository, PythonEventDataset
+from OTAnalytics.domain.event import Event, EventRepository
 from OTAnalytics.domain.flow import Flow, FlowId, FlowRepository
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
 from OTAnalytics.domain.section import SectionId
@@ -862,12 +862,8 @@ class TestFilterBySectionEnterEvent:
         road_user_assigner = Mock(spec=RoadUserAssigner)
 
         decorator = FilterBySectionEnterEvent(road_user_assigner)
-        decorator.assign(
-            PythonEventDataset([enter_scene_event, section_enter_event]), [flow]
-        )
-        road_user_assigner.assign.assert_called_once_with(
-            PythonEventDataset([section_enter_event]), [flow]
-        )
+        decorator.assign([enter_scene_event, section_enter_event], [flow])
+        road_user_assigner.assign.assert_called_once_with([section_enter_event], [flow])
 
 
 class TestSimpleRoadUserAssigner:

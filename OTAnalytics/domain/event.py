@@ -754,8 +754,37 @@ def before_filter(date: datetime) -> Callable[[Event], bool]:
     return lambda actual: actual.occurrence <= date
 
 
+class SectionIdSet(ABC):
+    """A set of section ids."""
+
+    @abstractmethod
+    def __iter__(self) -> Iterator[SectionId]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def __len__(self) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def __contains__(self, section_id: object) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def __eq__(self, other: object) -> bool:
+        raise NotImplementedError
+
+    @abstractmethod
+    def union(self, other: "SectionIdSet") -> "SectionIdSet":
+        raise NotImplementedError
+
+    @abstractmethod
+    def difference(self, other: "SectionIdSet") -> "SectionIdSet":
+        raise NotImplementedError
+
+
 class EventDataset(ABC):
-    """A collection of events."""
+    """An immutable collection of events, sorted by occurrence, road user id,
+    section id and event type, without duplicates."""
 
     @abstractmethod
     def __iter__(self) -> Iterator[Event]:
@@ -768,46 +797,67 @@ class EventDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def __add__(self, other: "EventDataset") -> "EventDataset":
-        """Add two EventDatasets together to create a new combined dataset.
-
-        Args:
-            other: Another EventDataset to combine with this one.
-
-        Returns:
-            A new EventDataset containing events from both datasets.
-        """
-        raise NotImplementedError
-
-    @abstractmethod
     def __eq__(self, other: object) -> bool:
         raise NotImplementedError
 
     @abstractmethod
-    def extend(self, other: "EventDataset") -> None:
-        """Extend this dataset with events from another dataset.
-
-        Args:
-            other: Another EventDataset whose events will be added to this dataset.
-        """
-        raise NotImplementedError
-
-    @abstractmethod
-    def append(self, event: Event) -> None:
-        """Add a single event to the dataset.
-
-        Args:
-            event: The event to add to the dataset.
-        """
-        raise NotImplementedError
-
-    @abstractmethod
     def is_empty(self) -> bool:
-        """Check if the dataset contains no events.
+        """Check if the dataset contains no events."""
+        raise NotImplementedError
 
-        Returns:
-            True if the dataset is empty, False otherwise.
-        """
+    @abstractmethod
+    def add_all(self, other: "EventDataset") -> "EventDataset":
+        """Return the union of both datasets without duplicates."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def filter(
+        self,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+        sections: Iterable[SectionId] | None = None,
+        event_types: Iterable[EventType] | None = None,
+        road_user_ids: Iterable[str] | None = None,
+    ) -> "EventDataset":
+        """Return the events matching all given criteria. The dates are inclusive.
+        A criterion that is None or empty does not restrict."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def remove(
+        self,
+        sections: Iterable[SectionId] | None = None,
+        road_user_ids: Iterable[str] | None = None,
+    ) -> "EventDataset":
+        """Return the events matching none of the given criteria. A criterion that
+        is None or empty removes nothing."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def section_ids(self) -> SectionIdSet:
+        """Return the ids of the sections the events belong to."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def first_after(self, date: datetime) -> Optional[Event]:
+        """Return the first event occurring strictly after the given date."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def last_before(self, date: datetime) -> Optional[Event]:
+        """Return the last event occurring strictly before the given date."""
+        raise NotImplementedError
+
+
+class EventDatasetFactory(ABC):
+    """Creates event datasets."""
+
+    @abstractmethod
+    def empty(self) -> EventDataset:
+        raise NotImplementedError
+
+    @abstractmethod
+    def from_events(self, events: Iterable[Event]) -> EventDataset:
         raise NotImplementedError
 
 
@@ -834,7 +884,7 @@ class PythonEventDataset(EventDataset):
         """Return the number of events in the dataset."""
         return len(self._events)
 
-    def __add__(self, other: "EventDataset") -> "EventDataset":
+    def __add__(self, other: "EventDataset") -> "PythonEventDataset":
         """Add two EventDatasets together to create a new combined dataset.
 
         Args:
@@ -879,3 +929,32 @@ class PythonEventDataset(EventDataset):
             True if the dataset is empty, False otherwise.
         """
         return len(self._events) == 0
+
+    def add_all(self, other: "EventDataset") -> "EventDataset":
+        raise NotImplementedError
+
+    def filter(
+        self,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+        sections: Iterable[SectionId] | None = None,
+        event_types: Iterable[EventType] | None = None,
+        road_user_ids: Iterable[str] | None = None,
+    ) -> "EventDataset":
+        raise NotImplementedError
+
+    def remove(
+        self,
+        sections: Iterable[SectionId] | None = None,
+        road_user_ids: Iterable[str] | None = None,
+    ) -> "EventDataset":
+        raise NotImplementedError
+
+    def section_ids(self) -> SectionIdSet:
+        raise NotImplementedError
+
+    def first_after(self, date: datetime) -> Optional[Event]:
+        raise NotImplementedError
+
+    def last_before(self, date: datetime) -> Optional[Event]:
+        raise NotImplementedError

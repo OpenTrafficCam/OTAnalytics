@@ -1,5 +1,6 @@
 import math
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Iterable, Iterator, Optional, Sequence
 
 import polars as pl
@@ -13,6 +14,7 @@ from OTAnalytics.domain.event import (
     EventBuilder,
     EventDataset,
     SectionEventBuilder,
+    SectionIdSet,
 )
 from OTAnalytics.domain.geometry import (
     Coordinate,
@@ -747,6 +749,36 @@ class PolarsEventDataset(EventDataset):
 
     def is_empty(self) -> bool:
         return self._events.is_empty()
+
+    # TODO: Replaced by the event store in polars_event_store.
+    def add_all(self, other: "EventDataset") -> "EventDataset":
+        raise NotImplementedError
+
+    def filter(
+        self,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+        sections: Optional[Iterable[SectionId]] = None,
+        event_types: Optional[Iterable[EventType]] = None,
+        road_user_ids: Optional[Iterable[str]] = None,
+    ) -> "EventDataset":
+        raise NotImplementedError
+
+    def remove(
+        self,
+        sections: Optional[Iterable[SectionId]] = None,
+        road_user_ids: Optional[Iterable[str]] = None,
+    ) -> "EventDataset":
+        raise NotImplementedError
+
+    def section_ids(self) -> SectionIdSet:
+        raise NotImplementedError
+
+    def first_after(self, date: datetime) -> Optional[Event]:
+        raise NotImplementedError
+
+    def last_before(self, date: datetime) -> Optional[Event]:
+        raise NotImplementedError
 
 
 class PolarsIntersectionPointsDataset(IntersectionPointsDataset):
