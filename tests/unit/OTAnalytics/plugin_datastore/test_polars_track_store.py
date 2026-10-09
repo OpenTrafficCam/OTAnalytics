@@ -11,11 +11,16 @@ from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import LineSection, Section, SectionId
 from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
+    END_FRAME,
     END_GEO_X,
     END_GEO_Y,
+    END_X,
+    START_FRAME,
     START_GEO_X,
     START_GEO_Y,
+    START_X,
     IncompatibleGeoreferenceMetadataError,
+    TrackSegmentDataset,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
@@ -1375,6 +1380,88 @@ class TestGetSegmentsPreservesGeoColumns:
 
         assert START_GEO_X not in rows[0]
         assert START_GEO_Y not in rows[0]
+
+
+def _build_unsorted_segment_dataset(
+    track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+) -> PolarsTrackDataset:
+    """Build a PolarsTrackDataset whose detections are not sorted.
+
+    Tracks "1" and "2" have four detections each, track "3" has a single
+    detection. The x coordinate encodes the track id and the frame.
+
+    Args:
+        track_geometry_factory: Factory used to construct the dataset.
+
+    Returns:
+        A PolarsTrackDataset with the detections in shuffled order.
+    """
+    detections = [("2", 3), ("1", 4), ("3", 1), ("1", 1), ("2", 1), ("1", 3)]
+    detections += [("2", 4), ("1", 2), ("2", 2)]
+    size = len(detections)
+    data: dict = {
+        track.TRACK_ID: [track_id for track_id, _ in detections],
+        track.TRACK_CLASSIFICATION: ["car"] * size,
+        track.CLASSIFICATION: ["car"] * size,
+        track.CONFIDENCE: [0.9] * size,
+        track.X: [int(track_id) * 100.0 + frame for track_id, frame in detections],
+        track.Y: [5.0] * size,
+        track.W: [5.0] * size,
+        track.H: [5.0] * size,
+        track.FRAME: [frame for _, frame in detections],
+        track.OCCURRENCE: [
+            datetime(2022, 1, 1, 0, 0, frame, tzinfo=timezone.utc)
+            for _, frame in detections
+        ],
+        track.INTERPOLATED_DETECTION: [False] * size,
+        track.VIDEO_NAME: [VIDEO_NAME_VALUE] * size,
+        track.INPUT_FILE: [INPUT_FILE_VALUE] * size,
+        track.ORIGINAL_TRACK_ID: [track_id for track_id, _ in detections],
+        ottrk_dataformat.FIRST: [frame == 1 for _, frame in detections],
+        ottrk_dataformat.FINISHED: [frame == 4 for _, frame in detections],
+    }
+    return PolarsTrackDataset.from_dataframe(pl.DataFrame(data), track_geometry_factory)
+
+
+def _segment_frames(segments: TrackSegmentDataset) -> list[tuple]:
+    rows: list[dict] = []
+    segments.apply(rows.append)
+    return [
+        (
+            row[track.TRACK_ID],
+            row[START_FRAME],
+            row[START_X],
+            row[END_FRAME],
+            row[END_X],
+        )
+        for row in rows
+    ]
+
+
+class TestGetSegmentsOfUnsortedDetections:
+    def test_first_segments_span_the_first_two_detections_of_each_track(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_unsorted_segment_dataset(track_geometry_factory)
+
+        actual = target.get_first_segments()
+
+        assert _segment_frames(actual) == [
+            ("1", 1, 101.0, 2, 102.0),
+            ("2", 1, 201.0, 2, 202.0),
+        ]
+
+    def test_last_segments_span_the_last_two_detections_of_each_track(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_unsorted_segment_dataset(track_geometry_factory)
+
+        actual = target.get_last_segments()
+
+        assert _segment_frames(actual) == [
+            ("1", 3, 103.0, 4, 104.0),
+            ("2", 3, 203.0, 4, 204.0),
+        ]
 
 
 @dataclass

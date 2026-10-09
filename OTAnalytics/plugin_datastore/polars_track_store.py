@@ -860,7 +860,8 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
 
     def get_first_segments(self) -> TrackSegmentDataset:
-        segments = self.__create_segments()
+        position = pl.col(LEVEL_OCCURRENCE).rank("ordinal").over(LEVEL_TRACK_ID)
+        segments = self.__create_segments(self._dataset.filter(position <= 2))
         if segments.is_empty():
             return PolarsTrackSegmentDataset(segments)
 
@@ -868,16 +869,20 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         return PolarsTrackSegmentDataset(first_segments)
 
     def get_last_segments(self) -> TrackSegmentDataset:
-        segments = self.__create_segments()
+        position = pl.col(LEVEL_OCCURRENCE).rank("ordinal").over(LEVEL_TRACK_ID)
+        detections = pl.len().over(LEVEL_TRACK_ID)
+        segments = self.__create_segments(
+            self._dataset.filter(position >= detections - 1)
+        )
         if segments.is_empty():
             return PolarsTrackSegmentDataset(segments)
 
         last_segments = segments.group_by(LEVEL_TRACK_ID, maintain_order=True).last()
         return PolarsTrackSegmentDataset(last_segments)
 
-    def __create_segments(self) -> pl.DataFrame:
-        """Create track segments from detections."""
-        if self._dataset.is_empty():
+    def __create_segments(self, detections: pl.DataFrame) -> pl.DataFrame:
+        """Create track segments from the given detections of this dataset."""
+        if detections.is_empty():
             schema = {
                 track.TRACK_ID: pl.Utf8,
                 track.OCCURRENCE: pl.Datetime,
@@ -895,7 +900,7 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             }
             return pl.DataFrame(schema=schema)
 
-        data = self._dataset.sort([LEVEL_TRACK_ID, LEVEL_OCCURRENCE])
+        data = detections.sort([LEVEL_TRACK_ID, LEVEL_OCCURRENCE])
         has_geo = track.GEO_X in data.columns and track.GEO_Y in data.columns
 
         geo_start_columns = (
