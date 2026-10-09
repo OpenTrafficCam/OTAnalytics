@@ -19,8 +19,17 @@ and flows of the otflow file selected, including the filtering of their data:
 
 Intersections and road user assignments are computed once beforehand, like the
 application caches them after the first plot.
+
+Finally, applying the date filter is measured on the layers the application builds
+for the web UI on all tracks of the 15 minute video. Each round moves the date filter
+to the next window of the default duration, like applying it in the web UI does, and
+plots one of the track or start and end point layers. Thereby, the time includes
+invalidating the layer caches, filtering the data and rendering the layer.
 """
 
+from datetime import datetime, timedelta, timezone
+from functools import cached_property
+from itertools import cycle
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -34,8 +43,10 @@ from OTAnalytics.adapter_visualization.color_provider import (
     DEFAULT_COLOR_PALETTE,
     ColorPaletteProvider,
 )
+from OTAnalytics.application.plotting import PlottingLayer
 from OTAnalytics.application.run_configuration import RunConfiguration
 from OTAnalytics.application.state import FlowState, TrackViewState
+from OTAnalytics.application.use_cases.filter_visualization import DEFAULT_DURATION
 from OTAnalytics.application.use_cases.highlight_intersections import (
     TracksAssignedToGivenFlows,
     TracksIntersectingGivenSections,
@@ -43,6 +54,7 @@ from OTAnalytics.application.use_cases.highlight_intersections import (
 )
 from OTAnalytics.application.use_cases.section_repository import GetSectionsById
 from OTAnalytics.domain import track
+from OTAnalytics.domain.date import DateRange
 from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.progress import NoProgressbarBuilder
 from OTAnalytics.domain.section import SectionId
@@ -63,6 +75,7 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import to_data_url
 from OTAnalytics.plugin_ui.visualization.visualization import (
+    ALL,
     ALPHA_ALL_TRACKS_PLOTTER,
     ALPHA_BOUNDING_BOX,
     ALPHA_HIGHLIGHT_START_END_POINTS,
@@ -81,6 +94,21 @@ NUMBER_OF_DETECTIONS = 100_000
 BITS_PER_BYTE = 8
 CONNECTION_BITS_PER_SECOND = 100_000_000
 MARKER_TRACK_POINT = "o"
+VIDEO_START = datetime(2023, 5, 24, 8, 0, 0, tzinfo=timezone.utc)
+VIDEO_DURATION = timedelta(minutes=15)
+SHOW_TRACKS = "Show tracks"
+SHOW_START_END_POINTS = "Show start and end points"
+DATE_FILTERED_LAYERS = [
+    (group, layer)
+    for group in [SHOW_TRACKS, SHOW_START_END_POINTS]
+    for layer in [
+        ALL,
+        INTERSECTING_SECTIONS,
+        NOT_INTERSECTING_SECTIONS,
+        ASSIGNED_TO_FLOWS,
+        NOT_ASSIGNED_TO_FLOWS,
+    ]
+]
 
 PlotterBuilder = Callable[
     [TrackPlotterFactory, PolarsDataFrameProvider, ColorPaletteProvider], TrackPlotter
@@ -201,6 +229,27 @@ LAYERS: dict[str, LayerBuilder] = {
 }
 
 
+class BackendApplicationStarter(OtAnalyticsCliApplicationStarter):
+    def __init__(self, run_config: RunConfiguration, backend: PlotBackend) -> None:
+        super().__init__(run_config)
+        self._backend = backend
+
+    @cached_property
+    def plot_backend(self) -> PlotBackend:
+        return self._backend
+
+
+def _date_filter_windows() -> Iterator[DateRange]:
+    window_count = int(VIDEO_DURATION / DEFAULT_DURATION)
+    return cycle(
+        DateRange(
+            start_date=VIDEO_START + index * DEFAULT_DURATION,
+            end_date=VIDEO_START + (index + 1) * DEFAULT_DURATION,
+        )
+        for index in range(window_count)
+    )
+
+
 def _create_run_config(
     track_file: Path, otflow_file: Path, save_dir: Path
 ) -> RunConfiguration:
@@ -214,6 +263,7 @@ def _create_run_config(
 def _load_data(
     application: OtAnalyticsCliApplicationStarter, track_file: Path, otflow_file: Path
 ) -> None:
+    # Loads the videos too, which the date filter needs to find the frames to show.
     application.load_track_files.load([track_file])
     sections, flows = OtFlowParser().parse(otflow_file)
     application.section_repository.add_all(sections)
@@ -324,6 +374,45 @@ def layer_plotters(
     ]
 
 
+@pytest.fixture(scope="module", params=list(PlotBackend), ids=lambda b: b.value)
+def date_filter_application(
+    request: pytest.FixtureRequest,
+    track_file_15min: Path,
+    otflow_file: Path,
+    test_data_tmp_dir: Path,
+    background: Image.Image,
+) -> BackendApplicationStarter:
+    application = BackendApplicationStarter(
+        _create_run_config(track_file_15min, otflow_file, test_data_tmp_dir),
+        request.param,
+    )
+    application.layers
+    application.track_view_state.view_width.set(background.width)
+    application.track_view_state.view_height.set(background.height)
+    # Load the data after building the layers, like the web UI does, to notify the
+    # section and flow layers about the sections and flows.
+    _load_data(application, track_file_15min, otflow_file)
+    application.section_state.selected_sections.set(
+        list(_selected_sections(application))
+    )
+    application.flow_state.selected_flows.set(_selected_flows(application))
+    return application
+
+
+@pytest.fixture(params=DATE_FILTERED_LAYERS, ids=lambda layer: "-".join(layer))
+def date_filtered_layer(
+    request: pytest.FixtureRequest, date_filter_application: BackendApplicationStarter
+) -> Iterator[PlottingLayer]:
+    group_name, layer_name = request.param
+    layer_groups, _ = date_filter_application.layers
+    group = next(group for group in layer_groups if group.name == group_name)
+    layer = next(layer for layer in group.layers if layer.get_name() == layer_name)
+    assert isinstance(layer, PlottingLayer)
+    layer.set_enabled(True)
+    yield layer
+    layer.set_enabled(False)
+
+
 def plot_layers(
     plotters: list[TrackPlotter], width: int, height: int
 ) -> list[TrackImage]:
@@ -368,6 +457,31 @@ class TestBenchmarkTrackPlotting:
             iterations=self.ITERATIONS,
             warmup_rounds=self.WARMUP_ROUNDS,
         )
+
+    def test_apply_date_filter(
+        self,
+        benchmark: BenchmarkFixture,
+        date_filter_application: BackendApplicationStarter,
+        date_filtered_layer: PlottingLayer,
+    ) -> None:
+        filter_element = date_filter_application.track_view_state.filter_element
+        date_ranges = _date_filter_windows()
+
+        def apply_date_filter_and_plot() -> TrackImage | None:
+            # Same as OTAnalyticsApplication.update_date_range_tracks_filter
+            filter_element.set(filter_element.get().derive_date(next(date_ranges)))
+            return date_filtered_layer.plot()
+
+        benchmark.extra_info["date_filter_seconds"] = DEFAULT_DURATION.total_seconds()
+        image = benchmark.pedantic(
+            apply_date_filter_and_plot,
+            rounds=self.ROUNDS,
+            iterations=self.ITERATIONS,
+            warmup_rounds=self.WARMUP_ROUNDS,
+        )
+
+        assert image is not None
+        assert image.as_image().convert("RGBA").getchannel("A").getbbox() is not None
 
     def test_encode_and_transfer(
         self,
