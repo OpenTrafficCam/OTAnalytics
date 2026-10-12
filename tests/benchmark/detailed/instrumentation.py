@@ -214,15 +214,16 @@ def _time_plotting(recorder: SpanRecorder) -> None:
     _patch(recorder, plotting.TrackBackgroundPlotter, "plot")
     _patch(recorder, track_viz.PlotterPrototype, "plot")
     for provider in (
-        track_viz.PolarsTrackProvider,
-        track_viz.FilterByClassification,
-        track_viz.FilterByOccurrence,
-        track_viz.PolarsTracksOffsetProvider,
-        track_viz.FilterById,
-        track_viz.FilterByVideo,
-        track_viz.FilterByFrame,
+        "PolarsTrackProvider",
+        "FilterByClassification",
+        "FilterByOccurrence",
+        "PolarsTracksOffsetProvider",
+        "FilterById",
+        "FilterByVideo",
+        "FilterByFrame",
     ):
-        _patch(recorder, provider, "get_data")
+        if hasattr(track_viz, provider):
+            _patch(recorder, getattr(track_viz, provider), "get_data")
     from OTAnalytics.plugin_prototypes.track_visualization import numpy_image, pil_image
 
     for image in (pil_image.PilImage, numpy_image.NumpyImage):
@@ -243,11 +244,14 @@ def _time_matplotlib(recorder: SpanRecorder) -> None:
 
 
 def _time_array_backends(recorder: SpanRecorder) -> None:
-    from OTAnalytics.plugin_prototypes.track_visualization.backends import (
-        array_track_plotter,
-        opencv_renderer,
-        scene_builder,
-    )
+    try:
+        from OTAnalytics.plugin_prototypes.track_visualization.backends import (
+            array_track_plotter,
+            opencv_renderer,
+            scene_builder,
+        )
+    except ImportError:
+        return
 
     _patch(recorder, array_track_plotter.ArrayTrackPlotter, "plot")
     for builder in vars(scene_builder).values():

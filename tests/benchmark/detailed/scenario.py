@@ -32,9 +32,6 @@ from OTAnalytics.application.resources.resource_manager import (
     FlowAndSectionKeys,
     ResourceManager,
 )
-from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend import (
-    ENV_PLOT_BACKEND,
-)
 from OTAnalytics.plugin_ui.nicegui_application import DEFAULT_HOSTNAME
 from OTAnalytics.plugin_ui.nicegui_gui.dialogs.file_chooser_dialog import (
     MARKER_DIRECTORY,
@@ -99,6 +96,14 @@ from tests.utils.playwright_helpers import (
     MARKER_VISUALIZATION_LAYERS_ALL,
     search_for_marker_element,
 )
+
+try:
+    from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend import (  # noqa
+        ENV_PLOT_BACKEND,
+    )
+except ImportError:
+    # Versions with matplotlib as the only plot backend, e.g. to measure a baseline.
+    ENV_PLOT_BACKEND = "OTA_PLOT_BACKEND"
 
 REPOSITORY = Path(__file__).parents[3]
 APP_LOG_FILE = "app.log"
