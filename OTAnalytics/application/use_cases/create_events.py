@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from contextlib import AbstractContextManager, nullcontext
 from typing import Callable
 
 from OTAnalytics.application.analysis.intersect import RunIntersect
@@ -152,20 +153,35 @@ class SimpleCreateSceneEvents(CreateSceneEvents):
 
 
 class CreateEvents:
+    """Create the intersection and scene events.
+
+    Args:
+        clear_all_events (ClearAllEvents): use case to clear the event repository.
+        create_intersection_events (CreateIntersectionEvents): use case to create
+            the intersection events.
+        create_scene_events (CreateSceneEvents): use case to create the scene events.
+        notify_once (Callable[[], AbstractContextManager]): context, within which the
+            observers of the event repository are notified once about all created
+            events, e.g. `EventRepository.notify_once`.
+    """
+
     def __init__(
         self,
         clear_all_events: ClearAllEvents,
         create_intersection_events: CreateIntersectionEvents,
         create_scene_events: CreateSceneEvents,
+        notify_once: Callable[[], AbstractContextManager] = nullcontext,
     ) -> None:
         self._clear_event_repository = clear_all_events
         self._create_intersection_events = create_intersection_events
         self._create_scene_events = create_scene_events
+        self._notify_once = notify_once
 
     def __call__(self) -> None:
         """
         Intersect all tracks with all sections and write the events into the event
         repository.
         """
-        self._create_intersection_events()
-        self._create_scene_events()
+        with self._notify_once():
+            self._create_intersection_events()
+            self._create_scene_events()

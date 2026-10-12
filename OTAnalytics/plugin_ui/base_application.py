@@ -941,7 +941,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.add_events,
         )
         return CreateEvents(
-            clear_events, create_intersection_events, create_scene_events
+            clear_events,
+            create_intersection_events,
+            create_scene_events,
+            notify_once=self.event_repository.notify_once,
         )
 
     @cached_property
