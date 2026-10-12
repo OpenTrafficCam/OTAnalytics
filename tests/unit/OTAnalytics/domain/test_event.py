@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -281,6 +281,78 @@ class TestEventRepository:
             enter_scene_event_1(),
             event_1_section_1(),
             event_2_section_1(),
+        ]
+
+    def test_notify_once_about_all_events_added_within(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        with repository.notify_once():
+            repository.add_all(events(event_1_section_1()), [SECTION_ID_1])
+            repository.add_all(events(enter_scene_event_1()))
+            subject.notify.assert_not_called()
+
+        assert list(repository.get_all()) == [
+            enter_scene_event_1(),
+            event_1_section_1(),
+        ]
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(
+                events(event_1_section_1(), enter_scene_event_1()),
+                FakeEventDataset(),
+            )
+        )
+
+    def test_notify_once_without_added_events_does_not_notify(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        with repository.notify_once():
+            pass
+
+        subject.notify.assert_not_called()
+
+    def test_notify_once_nested_notifies_when_the_outermost_ends(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        with repository.notify_once():
+            with repository.notify_once():
+                repository.add_all(events(event_1_section_1()))
+            repository.add_all(events(event_2_section_1()))
+            subject.notify.assert_not_called()
+
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(
+                events(event_1_section_1(), event_2_section_1()),
+                FakeEventDataset(),
+            )
+        )
+
+    def test_notify_once_notifies_added_events_on_error(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        with pytest.raises(ValueError):
+            with repository.notify_once():
+                repository.add_all(events(event_1_section_1()))
+                raise ValueError()
+
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(events(event_1_section_1()), FakeEventDataset())
+        )
+
+    def test_notify_once_notifies_added_events_before_clearing(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        with repository.notify_once():
+            repository.add_all(events(event_1_section_1()))
+            repository.clear()
+
+        assert subject.notify.call_args_list == [
+            call(EventRepositoryEvent(events(event_1_section_1()), FakeEventDataset())),
+            call(EventRepositoryEvent(FakeEventDataset(), events(event_1_section_1()))),
         ]
 
     def test_add(self) -> None:

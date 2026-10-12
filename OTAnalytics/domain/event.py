@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Iterator, Optional, Sequence
@@ -288,10 +289,50 @@ class EventRepository:
         self._event_dataset_factory = event_dataset_factory
         self._events = event_dataset_factory.empty()
         self._intersected_sections: set[SectionId] = set()
+        self._notify_once_depth = 0
+        self._pending_added: EventDataset | None = None
 
     def register_observer(self, observer: OBSERVER[EventRepositoryEvent]) -> None:
         """Register observer to listen to repository changes."""
         self._subject.register(observer)
+
+    @contextmanager
+    def notify_once(self) -> Iterator[None]:
+        """Notify observers once about all events added within this context.
+
+        Observers are notified when the outermost context ends, also on errors.
+        Removing events notifies the events added so far first.
+        """
+        self._notify_once_depth += 1
+        try:
+            yield
+        finally:
+            self._notify_once_depth -= 1
+            if self._notify_once_depth == 0:
+                self._notify_pending_added()
+
+    def _notify_added(self, added: EventDataset) -> None:
+        if self._notify_once_depth == 0:
+            self._notify(
+                EventRepositoryEvent(added, self._event_dataset_factory.empty())
+            )
+        elif self._pending_added is None:
+            self._pending_added = added
+        else:
+            self._pending_added = self._pending_added.add_all(added)
+
+    def _notify_pending_added(self) -> None:
+        added = self._pending_added
+        if added is None:
+            return
+        self._pending_added = None
+        self._subject.notify(
+            EventRepositoryEvent(added, self._event_dataset_factory.empty())
+        )
+
+    def _notify(self, event: EventRepositoryEvent) -> None:
+        self._notify_pending_added()
+        self._subject.notify(event)
 
     def add(self, event: Event) -> None:
         """Add an event to the repository."""
@@ -311,9 +352,7 @@ class EventRepository:
         self._events = self._events.add_all(events)
         self._intersected_sections.update(sections or [])
         self._intersected_sections.update(events.section_ids())
-        self._subject.notify(
-            EventRepositoryEvent(events, self._event_dataset_factory.empty())
-        )
+        self._notify_added(events)
 
     def get_all(self) -> EventDataset:
         """Get all events stored in the repository."""
@@ -326,9 +365,7 @@ class EventRepository:
         removed = self._events
         self._events = self._event_dataset_factory.empty()
         self._intersected_sections = set()
-        self._subject.notify(
-            EventRepositoryEvent(self._event_dataset_factory.empty(), removed)
-        )
+        self._notify(EventRepositoryEvent(self._event_dataset_factory.empty(), removed))
 
     def remove(self, sections: list[SectionId]) -> None:
         """Remove the events of the given sections."""
@@ -340,13 +377,11 @@ class EventRepository:
         removed = self._events.filter(sections=sections)
         self._events = self._events.remove(sections=sections)
         self._intersected_sections.difference_update(sections)
-        self._subject.notify(
-            EventRepositoryEvent(self._event_dataset_factory.empty(), removed)
-        )
+        self._notify(EventRepositoryEvent(self._event_dataset_factory.empty(), removed))
 
     def _notify_nothing_removed(self) -> None:
         empty = self._event_dataset_factory.empty
-        self._subject.notify(EventRepositoryEvent(empty(), empty()))
+        self._notify(EventRepositoryEvent(empty(), empty()))
 
     def is_empty(self) -> bool:
         """Whether no section is intersected."""
@@ -396,6 +431,4 @@ class EventRepository:
             return
         removed = self._events.filter(road_user_ids=ids)
         self._events = self._events.remove(road_user_ids=ids)
-        self._subject.notify(
-            EventRepositoryEvent(self._event_dataset_factory.empty(), removed)
-        )
+        self._notify(EventRepositoryEvent(self._event_dataset_factory.empty(), removed))
