@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import requests
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, sync_playwright
 
 from OTAnalytics.application.resources.resource_manager import (
@@ -379,12 +380,20 @@ class _Session:
         try:
             _wait_for_change(self.image, before, ACTION_TIMEOUT_S, action)
         except ScenarioError:
-            screenshot = self.spans_file.parent / f"not-measured_{_slug(action)}.png"
-            self.page.screenshot(path=str(screenshot), full_page=True)
             print(f"    {action}: the image did not change, not measured")
+            self._screenshot(f"not-measured_{_slug(action)}.png")
             return
         self.mark(action_shown(action))
         self.page.wait_for_timeout(SETTLE_MS)
+
+    def _screenshot(self, name: str) -> None:
+        """Save a screenshot, unless the browser is too busy to take one."""
+        try:
+            self.page.screenshot(
+                path=str(self.spans_file.parent / name), full_page=True
+            )
+        except PlaywrightError as cause:
+            print(f"    no screenshot {name}: {cause.message.splitlines()[0]}")
 
     def toggle(self, element: Locator, click: str, done: str) -> str:
         """Click an element, record when the image changed and return the image."""
@@ -527,8 +536,12 @@ def _source(image: Locator) -> str:
 def _wait_for_change(image: Locator, before: str, timeout_s: float, what: str) -> str:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        if (now := _source(image)) != before:
-            return now
+        try:
+            if (now := _source(image)) != before:
+                return now
+        except PlaywrightError:
+            # The browser can be too busy to answer, e.g. while drawing a large image.
+            pass
         time.sleep(POLL_INTERVAL_S)
     raise ScenarioError(f"Timed out waiting for {what}")
 
