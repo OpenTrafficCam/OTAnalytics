@@ -255,6 +255,58 @@ class TestTrackImageUpdater:
 
         plotter.plot.assert_called_once()
 
+    def test_update_requested_while_plotting_runs_once_afterwards(self) -> None:
+        track_view_state = TrackViewState()
+        images = [Mock(spec=TrackImage), Mock(spec=TrackImage)]
+        depths: list[int] = []
+        depth = 0
+        updater: TrackImageUpdater
+
+        def plot() -> TrackImage:
+            nonlocal depth
+            depth += 1
+            depths.append(depth)
+            if len(depths) == 1:
+                # e.g. creating events while plotting notifies the updater twice
+                updater.notify_events(Mock())
+                updater.notify_events(Mock())
+            depth -= 1
+            return images[len(depths) - 1]
+
+        plotter = Mock(spec=Plotter)
+        plotter.plot.side_effect = plot
+        updater = TrackImageUpdater(
+            Mock(spec=Datastore),
+            track_view_state,
+            SectionState(Mock()),
+            FlowState(),
+            plotter,
+        )
+
+        updater.update_image()
+
+        assert depths == [1, 1]
+        assert track_view_state.background_image.get() == images[1]
+
+    def test_update_image_after_failed_plot(self) -> None:
+        track_view_state = TrackViewState()
+        image = Mock(spec=TrackImage)
+        plotter = Mock(spec=Plotter)
+        plotter.plot.side_effect = [ValueError(), image]
+        updater = TrackImageUpdater(
+            Mock(spec=Datastore),
+            track_view_state,
+            SectionState(Mock()),
+            FlowState(),
+            plotter,
+        )
+        with pytest.raises(ValueError):
+            updater.update_image()
+
+        updater.update_image()
+
+        assert track_view_state.background_image.get() == image
+
 
 @pytest.fixture
 def first_full_metadata() -> VideoMetadata:
