@@ -579,11 +579,24 @@ def _recorded(spans_file: Path, name: str, depth: Optional[int]) -> bool:
 def _select_in_picker(page: Page, files: list[Path]) -> None:
     """Navigate the file picker to the files and select all of them."""
     page.wait_for_timeout(500)
-    for part in files[0].parent.relative_to(REPOSITORY).parts:
-        _find_row(page, part).dblclick()
-        page.wait_for_timeout(300)
+    parts = files[0].parent.relative_to(REPOSITORY).parts
+    for part, content in zip(parts, [*parts[1:], files[0].name]):
+        _open_directory(page, part, content)
     for file in files:
         _select_row(page, file.name)
+
+
+def _open_directory(page: Page, name: str, content: str) -> None:
+    """Open a directory of the file picker, again if the double click got lost."""
+    for _ in range(3):
+        _find_row(page, name).dblclick()
+        page.wait_for_timeout(300)
+        try:
+            _find_row(page, content)
+            return
+        except ScenarioError:
+            pass
+    raise ScenarioError(f"Could not open {name} in the file picker")
 
 
 def _select_row(page: Page, name: str) -> None:
