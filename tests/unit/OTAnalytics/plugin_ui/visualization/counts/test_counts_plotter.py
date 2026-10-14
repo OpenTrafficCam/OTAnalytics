@@ -3,10 +3,10 @@ from pathlib import Path
 from typing import Any, Iterator
 from unittest.mock import Mock, patch
 
+import polars as pl
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from pandas import DataFrame, concat
 
 from OTAnalytics.adapter_visualization.color_provider import ColorPaletteProvider
 from OTAnalytics.application.analysis.traffic_counting import (
@@ -70,22 +70,22 @@ def count() -> Mock:
 
 
 @pytest.fixture
-def sample_dataframe() -> DataFrame:
+def sample_dataframe() -> pl.DataFrame:
     """Create a sample DataFrame for testing."""
     data = {
         LEVEL_FLOW: ["flow1", "flow1", "flow1", "flow2", "flow2", "flow2"],
         LEVEL_START_TIME: [
-            datetime(2023, 1, 1, 12, 0, 0),
-            datetime(2023, 1, 1, 12, 0, 0),
-            datetime(2023, 1, 1, 12, 5, 0),
-            datetime(2023, 1, 1, 12, 0, 0),
-            datetime(2023, 1, 1, 12, 5, 0),
-            datetime(2023, 1, 1, 12, 5, 0),
+            "2023-01-01 12:00:00",
+            "2023-01-01 12:00:00",
+            "2023-01-01 12:05:00",
+            "2023-01-01 12:00:00",
+            "2023-01-01 12:05:00",
+            "2023-01-01 12:05:00",
         ],
         LEVEL_CLASSIFICATION: ["car", "bicycle", "car", "bicycle", "car", "bicycle"],
         "count": [5, 3, 7, 1, 3, 4],
     }
-    return DataFrame(data)
+    return pl.DataFrame(data)
 
 
 @pytest.fixture
@@ -154,7 +154,7 @@ START_DATE = datetime(2023, 1, 1, 12, 0, 0)
 def new_trace(x: list[int], y: list[int], name: str, color: str) -> FigureTrace:
     x_dates = [START_DATE + i * DELTA for i in x]
     return FigureTrace(
-        data=DataFrame({"x": x_dates, "y": y}),
+        data=pl.DataFrame({"x": x_dates, "y": y}),
         label=name,
         color=color,
     )
@@ -270,8 +270,8 @@ class TestMatplotlibCountLinePlotStyler:
     def assert_plot_called_with_trace_args(
         self, args: Any, kwargs: Any, trace: FigureTrace
     ) -> None:
-        assert list(args[0]) == list(trace.data.x)
-        assert list(args[1]) == list(trace.data.y)
+        assert list(args[0]) == list(trace.data["x"])
+        assert list(args[1]) == list(trace.data["y"])
         assert kwargs["label"] == trace.label
         assert kwargs["color"] == trace.color
         assert kwargs["marker"] == "x"
@@ -305,8 +305,8 @@ class TestMatplotlibCountBarPlotStyler:
     def assert_bar_call_args(
         self, args: Any, kwargs: Any, trace: FigureTrace, bottom: list[int]
     ) -> None:
-        assert list(kwargs["x"]) == list(trace.data.x)
-        assert list(kwargs["height"]) == list(trace.data.y)
+        assert list(kwargs["x"]) == list(trace.data["x"])
+        assert list(kwargs["height"]) == list(trace.data["y"])
         assert kwargs["width"] == timedelta(minutes=3)
         assert kwargs["bottom"] == bottom
         assert kwargs["label"] == trace.label
@@ -365,13 +365,13 @@ class TestMatplotlibCountPlotter:
             self._data = data
             self._specs = specs
 
-        def _prepare_dataframe(self, count: Count) -> DataFrame:
+        def _prepare_dataframe(self, count: Count) -> pl.DataFrame:
             if len(self._data) == 0:
-                return DataFrame()
+                return pl.DataFrame()
             else:  # non-empty data frame
-                return DataFrame({"x": [-1]})
+                return pl.DataFrame({"x": [-1]})
 
-        def _create_figure_data(self, dataframe: DataFrame) -> Iterator[FigureData]:
+        def _create_figure_data(self, dataframe: pl.DataFrame) -> Iterator[FigureData]:
             return iter(self._data)
 
         def get_counting_specification(self) -> CountingSpecificationDto:
@@ -435,7 +435,7 @@ class TestFlowAndClassOverTimeCountPlotter:
     """Tests for the FlowAndClassOverTimeCountPlotter class."""
 
     class DummyFlowAndClassOverTimeCountPlotter(FlowAndClassOverTimeCountPlotter):
-        def _create_figure_data(self, dataframe: DataFrame) -> Iterator[FigureData]:
+        def _create_figure_data(self, dataframe: pl.DataFrame) -> Iterator[FigureData]:
             return iter([])
 
     def test_get_counting_specification(
@@ -480,11 +480,11 @@ class TestFlowAndClassOverTimeCountPlotter:
         plotter = self.DummyFlowAndClassOverTimeCountPlotter(
             traffic_counting, color_provider, tracks_metadata
         )
-        mock_count_dict_to_dataframe.return_value = DataFrame()
+        mock_count_dict_to_dataframe.return_value = pl.DataFrame()
 
         result = plotter._prepare_dataframe(count)
 
-        assert result.empty is True
+        assert result.is_empty()
         mock_count_dict_to_dataframe.assert_called_once_with(count.to_dict())
 
     @patch(
@@ -498,7 +498,7 @@ class TestFlowAndClassOverTimeCountPlotter:
         color_provider: Mock,
         tracks_metadata: Mock,
         count: Mock,
-        sample_dataframe: DataFrame,
+        sample_dataframe: pl.DataFrame,
     ) -> None:
         """Test that _prepare_dataframe creates a full index with all combinations."""
 
@@ -509,7 +509,7 @@ class TestFlowAndClassOverTimeCountPlotter:
 
         result = plotter._prepare_dataframe(count)
 
-        assert result.empty is not True
+        assert not result.is_empty()
         assert len(result) == 8
         assert list(result["count"]) == [5, 3, 7, 0, 0, 1, 3, 4]
 
@@ -522,7 +522,7 @@ class TestFlowByClassCountPlotter:
         traffic_counting: Mock,
         color_provider: Mock,
         tracks_metadata: Mock,
-        sample_dataframe: DataFrame,
+        sample_dataframe: pl.DataFrame,
     ) -> None:
         """Test that _create_figure_data yields one figure per flow."""
         plotter = FlowByClassCountPlotter(
@@ -549,11 +549,10 @@ class TestFlowByClassCountPlotter:
             # Verify the dataframe content in each trace
             flow = "flow1" if "flow1" in figure_data.name else "flow2"
             for trace in figure_data.traces:
-                expected_df = sample_dataframe[
-                    (sample_dataframe[LEVEL_FLOW] == flow)
-                    & (sample_dataframe[LEVEL_CLASSIFICATION] == trace.label)
-                ]
-                expected_df = expected_df.sort_values(LEVEL_START_TIME)
+                expected_df = sample_dataframe.filter(
+                    (pl.col(LEVEL_FLOW) == flow)
+                    & (pl.col(LEVEL_CLASSIFICATION) == trace.label)
+                ).sort(LEVEL_START_TIME, maintain_order=True)
 
                 assert list(trace.data["count"]) == list(expected_df["count"])
                 assert trace.data.equals(expected_df)
@@ -567,7 +566,7 @@ class TestClassByFlowCountPlotter:
         traffic_counting: Mock,
         color_provider: Mock,
         tracks_metadata: Mock,
-        sample_dataframe: DataFrame,
+        sample_dataframe: pl.DataFrame,
     ) -> None:
         """Test that _create_figure_data yields one figure per classification."""
 
@@ -595,11 +594,10 @@ class TestClassByFlowCountPlotter:
             # Verify the dataframe content in each trace
             classification = "car" if "car" in figure_data.name else "bicycle"
             for trace in figure_data.traces:
-                expected_df = sample_dataframe[
-                    (sample_dataframe[LEVEL_CLASSIFICATION] == classification)
-                    & (sample_dataframe[LEVEL_FLOW] == trace.label)
-                ]
-                expected_df = expected_df.sort_values(LEVEL_START_TIME)
+                expected_df = sample_dataframe.filter(
+                    (pl.col(LEVEL_CLASSIFICATION) == classification)
+                    & (pl.col(LEVEL_FLOW) == trace.label)
+                ).sort(LEVEL_START_TIME, maintain_order=True)
 
                 assert trace.data.equals(expected_df)
 
@@ -608,7 +606,7 @@ class TestClassByFlowCountPlotter:
         traffic_counting: Mock,
         color_provider: Mock,
         tracks_metadata: Mock,
-        sample_dataframe: DataFrame,
+        sample_dataframe: pl.DataFrame,
     ) -> None:
         """Test that _create_figure_data updates the color palette for new flows."""
         unknown_flow = "flow3"
@@ -618,9 +616,10 @@ class TestClassByFlowCountPlotter:
         )
 
         # Add a new flow to the dataframe
-        new_flow_data = sample_dataframe.copy()
-        new_flow_data[LEVEL_FLOW] = unknown_flow
-        combined_df = concat([sample_dataframe, new_flow_data])
+        new_flow_data = sample_dataframe.with_columns(
+            pl.lit(unknown_flow).alias(LEVEL_FLOW)
+        )
+        combined_df = pl.concat([sample_dataframe, new_flow_data])
 
         list(plotter._create_figure_data(combined_df))
 
