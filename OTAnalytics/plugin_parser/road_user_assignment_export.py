@@ -1,6 +1,6 @@
-from typing import Iterable, Literal
+from typing import Iterable
 
-from pandas import DataFrame
+import polars as pl
 
 from OTAnalytics.application.analysis.traffic_counting_specification import ExportFormat
 from OTAnalytics.application.export_formats import road_user_assignments as ras
@@ -33,11 +33,13 @@ class RoadUserAssignmentCsvExporter(RoadUserAssignmentExporter):
 
     def _serialize(self, dtos: list[dict], export_mode: ExportMode) -> None:
         append = export_mode.is_subsequent_write()
-        write_mode: Literal["w", "a"] = "a" if append else "w"
-        df = DataFrame(dtos, columns=ROAD_USER_ASSIGNMENT_DICT_KEYS)
-        if all(df[col].isna().all() for col in _GEO_COLUMNS):
-            df = df.drop(columns=_GEO_COLUMNS)
-        df.to_csv(self._outputfile, index=False, header=not append, mode=write_mode)
+        df = pl.from_dicts(
+            dtos, schema=ROAD_USER_ASSIGNMENT_DICT_KEYS, infer_schema_length=None
+        ).fill_nan(None)
+        if all(df[col].null_count() == df.height for col in _GEO_COLUMNS):
+            df = df.drop(_GEO_COLUMNS)
+        with open(self._outputfile, "ab" if append else "wb") as file:
+            df.write_csv(file, include_header=not append)
 
 
 class SimpleRoadUserAssignmentExporterFactory:
