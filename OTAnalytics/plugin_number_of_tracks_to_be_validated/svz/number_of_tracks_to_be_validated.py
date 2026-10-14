@@ -41,7 +41,7 @@ class SvzNumberOfTracksToBeValidated(NumberOfTracksToBeValidated):
             return 0
         data = tracks.filter(pl.col(TRACK_CLASSIFICATION) != "pedestrian")
         rate = self._detection_rate_strategy.calculate(data)
-        metric_rates = pl.from_pandas(self._rates_builder.build_as_dataframe())
+        metric_rates = self._rates_builder.build_as_dataframe()
         merged = rate.join(metric_rates, how="left", on=TRACK_CLASSIFICATION)
         number_of_tracks = merged.height
         to_classify_manually = merged.filter(
