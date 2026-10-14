@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
-import pandas as pd
 import polars
 import pytest
 from polars.testing import assert_frame_equal
@@ -94,9 +93,9 @@ def parser() -> FeathersParser:
 
 
 @pytest.fixture
-def sample_df() -> pd.DataFrame:
+def sample_df() -> polars.DataFrame:
     """Create sample DataFrame for testing."""
-    return pd.DataFrame(
+    return polars.DataFrame(
         {
             "track_id": ["1", "1", "2", "2"],
             "frame": [1, 2, 1, 2],
@@ -187,7 +186,7 @@ class TestFeathersParser:
         with tempfile.NamedTemporaryFile(suffix=".feather", delete=False) as temp_file:
             temp_path = Path(temp_file.name)
             # Save empty DataFrame to create valid feather file
-            pd.DataFrame().to_feather(temp_file.name)
+            polars.DataFrame().write_ipc(temp_file.name)
 
         try:
             with pytest.raises(FileNotFoundError) as exc_info:
@@ -209,7 +208,7 @@ class TestFeathersParser:
         mock_read_ipc: Mock,
         mock_parse_json: Mock,
         parser: FeathersParser,
-        sample_df: pd.DataFrame,
+        sample_df: polars.DataFrame,
         sample_metadata: dict[str, Any],
     ) -> None:
         """Test successful parsing of feather file and metadata."""
