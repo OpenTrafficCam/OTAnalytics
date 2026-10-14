@@ -1,13 +1,15 @@
 from pathlib import Path
-from typing import Iterable, Literal
+from typing import Any, Iterable
 
-import pandas as pd
+import polars as pl
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.worksheet.worksheet import Worksheet
 
 from OTAnalytics.application.config import DEFAULT_EVENTLIST_FILE_TYPE
 from OTAnalytics.application.datastore import EventListParser
 from OTAnalytics.application.export_formats import event_list
 from OTAnalytics.application.export_formats.event_list import (
-    DATE_TIME_FORMAT,
     DIRECTION_VECTOR_X,
     DIRECTION_VECTOR_Y,
     EVENT_COORDINATE_X,
@@ -60,9 +62,29 @@ NUMBER_ROUNDED_COLUMNS = {
 }
 
 DATETIME_ROUNDED_COLUMNS = {
-    event_list.OCCURRENCE: "ms",
-    event_list.INTERPOLATED_OCCURRENCE: "ms",
+    event_list.OCCURRENCE: 1_000,
+    event_list.INTERPOLATED_OCCURRENCE: 1_000,
 }
+"""Columns to round to the given number of microseconds."""
+
+# chrono, used by polars, parses and formats fractional seconds with %.f instead of
+# .%f. These are the polars equivalents of the formats in event_list.
+_DATE_FORMAT = event_list.DATE_FORMAT
+_TIME_FORMAT = "%H:%M:%S%.6f"
+_DATE_TIME_FORMAT = f"{_DATE_FORMAT} {_TIME_FORMAT}"
+_PARSE_DATE_TIME_FORMAT = f"{_DATE_FORMAT} %H:%M:%S%.f"
+
+EVENTS_SHEET = "Events"
+SECTIONS_SHEET = "Sections"
+
+_HEADER_FONT = Font(bold=True)
+_HEADER_BORDER = Border(
+    left=Side(style="thin"),
+    right=Side(style="thin"),
+    top=Side(style="thin"),
+    bottom=Side(style="thin"),
+)
+_HEADER_ALIGNMENT = Alignment(horizontal="center", vertical="top")
 
 EXPORT_COLUMNS = [
     ROAD_USER_ID,
@@ -93,12 +115,14 @@ class EventListDataFrameBuilder:
         self._sections = sections
         self._df = self._convert_to_dataframe(events)
 
-    def _convert_to_dataframe(self, events: Iterable[Event]) -> pd.DataFrame:
-        return pd.DataFrame([event.to_dict() for event in events])
+    def _convert_to_dataframe(self, events: Iterable[Event]) -> pl.DataFrame:
+        return pl.DataFrame(
+            [event.to_dict() for event in events], infer_schema_length=None
+        )
 
-    def build(self) -> pd.DataFrame:
-        if len(self._df) == 0:
-            return pd.DataFrame()
+    def build(self) -> pl.DataFrame:
+        if self._df.is_empty():
+            return pl.DataFrame()
         self._convert_occurrence_to_seconds_since_epoch()
         self._split_columns_with_lists()
         self._add_section_names()
@@ -108,69 +132,74 @@ class EventListDataFrameBuilder:
             [event_list.GEO_X, event_list.GEO_Y]
             if event_list.GEO_X in self._df.columns
             and event_list.GEO_Y in self._df.columns
-            and pd.api.types.is_numeric_dtype(self._df[event_list.GEO_X])
-            and pd.api.types.is_numeric_dtype(self._df[event_list.GEO_Y])
+            and self._df.schema[event_list.GEO_X].is_numeric()
+            and self._df.schema[event_list.GEO_Y].is_numeric()
             else []
         )
-        return self._df.loc[:, EXPORT_COLUMNS + geo_cols]
+        return self._df.select(EXPORT_COLUMNS + geo_cols).fill_nan(None)
 
     def _round(self) -> None:
-        for column, decimals in NUMBER_ROUNDED_COLUMNS.items():
-            if column in self._df.columns and pd.api.types.is_numeric_dtype(
-                self._df[column]
-            ):
-                self._df.loc[:, column] = self._df.loc[:, column].round(decimals)
-        for column, freq in DATETIME_ROUNDED_COLUMNS.items():
-            if column in self._df.columns:
-                self._df.loc[:, column] = (
-                    pd.to_datetime(self._df.loc[:, column])
-                    .dt.round(freq)
-                    .dt.strftime(DATE_TIME_FORMAT)
-                )
+        self._df = self._df.with_columns(
+            pl.col(column).round(decimals)
+            for column, decimals in NUMBER_ROUNDED_COLUMNS.items()
+            if column in self._df.columns and self._df.schema[column].is_numeric()
+        )
+        self._df = self._df.with_columns(
+            _round_half_to_even(_parse_date_time(column), microseconds)
+            .dt.to_string(_DATE_TIME_FORMAT)
+            .alias(column)
+            for column, microseconds in DATETIME_ROUNDED_COLUMNS.items()
+            if column in self._df.columns
+        )
 
     def _add_detailed_date_time_columns(self) -> None:
-        occurrence_column = pd.to_datetime(self._df[event_list.OCCURRENCE])
-        self._df[event_list.OCCURRENCE_DATE] = occurrence_column.dt.strftime(
-            event_list.DATE_FORMAT
-        )
-        self._df[event_list.OCCURRENCE_TIME] = occurrence_column.dt.strftime(
-            event_list.TIME_FORMAT
+        occurrence_column = _parse_date_time(event_list.OCCURRENCE)
+        self._df = self._df.with_columns(
+            occurrence_column.dt.to_string(_DATE_FORMAT).alias(
+                event_list.OCCURRENCE_DATE
+            ),
+            occurrence_column.dt.to_string(_TIME_FORMAT).alias(
+                event_list.OCCURRENCE_TIME
+            ),
         )
 
     def _convert_occurrence_to_seconds_since_epoch(self) -> None:
-        # TODO: Use OTAnalytics´ builtin timestamp methods
-        epoch = pd.Timestamp("1970-01-01")
-        occurrence = pd.to_datetime(self._df[event_list.OCCURRENCE])
-        self._df[f"{event_list.OCCURRENCE}_sec"] = (
-            occurrence - epoch
-        ).dt.total_seconds()
+        # polars divides by multiplying with the reciprocal, which is less exact,
+        # e.g. 1684915200.1000001 instead of 1684915200.1. numpy divides exactly.
+        self._df = self._df.with_columns(
+            _parse_date_time(event_list.OCCURRENCE)
+            .dt.epoch("ns")
+            .map_batches(
+                lambda nanoseconds: pl.Series(nanoseconds.to_numpy() / 1e9),
+                return_dtype=pl.Float64,
+            )
+            .alias(OCCURRENCE_SEC)
+        )
 
     def _split_columns_with_lists(self) -> None:
-        self._df[[event_list.EVENT_COORDINATE_X, event_list.EVENT_COORDINATE_Y]] = (
-            pd.DataFrame(
-                self._df[event_list.EVENT_COORDINATE].tolist(), index=self._df.index
-            )
-        )
-        self._df[[event_list.DIRECTION_VECTOR_X, event_list.DIRECTION_VECTOR_Y]] = (
-            pd.DataFrame(
-                self._df[event_list.DIRECTION_VECTOR].tolist(), index=self._df.index
-            )
-        )
-        self._df[
-            [
-                event_list.INTERPOLATED_EVENT_COORDINATE_X,
-                event_list.INTERPOLATED_EVENT_COORDINATE_Y,
-            ]
-        ] = pd.DataFrame(
-            self._df[event_list.INTERPOLATED_EVENT_COORDINATE].tolist(),
-            index=self._df.index,
-        )
-        self._df = self._df.drop(
-            columns=[
-                event_list.EVENT_COORDINATE,
-                event_list.DIRECTION_VECTOR,
-                event_list.INTERPOLATED_EVENT_COORDINATE,
-            ]
+        self._df = self._df.with_columns(
+            pl.col(event_list.EVENT_COORDINATE)
+            .list.get(0)
+            .alias(event_list.EVENT_COORDINATE_X),
+            pl.col(event_list.EVENT_COORDINATE)
+            .list.get(1)
+            .alias(event_list.EVENT_COORDINATE_Y),
+            pl.col(event_list.DIRECTION_VECTOR)
+            .list.get(0)
+            .alias(event_list.DIRECTION_VECTOR_X),
+            pl.col(event_list.DIRECTION_VECTOR)
+            .list.get(1)
+            .alias(event_list.DIRECTION_VECTOR_Y),
+            pl.col(event_list.INTERPOLATED_EVENT_COORDINATE)
+            .list.get(0)
+            .alias(event_list.INTERPOLATED_EVENT_COORDINATE_X),
+            pl.col(event_list.INTERPOLATED_EVENT_COORDINATE)
+            .list.get(1)
+            .alias(event_list.INTERPOLATED_EVENT_COORDINATE_Y),
+        ).drop(
+            event_list.EVENT_COORDINATE,
+            event_list.DIRECTION_VECTOR,
+            event_list.INTERPOLATED_EVENT_COORDINATE,
         )
 
     def _add_section_names(self) -> None:
@@ -178,9 +207,31 @@ class EventListDataFrameBuilder:
         sections_dict = {
             section["id"]: section["name"] for section in sections_list_of_dicts
         }
-        self._df["section_name"] = self._df[event_list.SECTION_ID].map(
-            lambda x: sections_dict.get(x)
+        self._df = self._df.with_columns(
+            pl.col(event_list.SECTION_ID)
+            .cast(pl.String)
+            .replace_strict(sections_dict, default=None, return_dtype=pl.String)
+            .alias(SECTION_NAME)
         )
+
+
+def _parse_date_time(column: str) -> pl.Expr:
+    return pl.col(column).str.to_datetime(_PARSE_DATE_TIME_FORMAT, time_unit="us")
+
+
+def _round_half_to_even(date_time: pl.Expr, microseconds: int) -> pl.Expr:
+    """
+    Round the date time to the given number of microseconds. Ties are rounded to
+    the even multiple like pandas does. polars' dt.round rounds ties up.
+    """
+    epoch = date_time.dt.epoch("us")
+    quotient = epoch // microseconds
+    remainder = epoch % microseconds
+    round_up = (2 * remainder > microseconds) | (
+        (2 * remainder == microseconds) & (quotient % 2 == 1)
+    )
+    rounded = (quotient + round_up.cast(pl.Int64)) * microseconds
+    return rounded.cast(pl.Datetime("us"))
 
 
 class SectionsDataFrameBuilder:
@@ -188,12 +239,34 @@ class SectionsDataFrameBuilder:
         self._sections = sections
         self._df = self._convert_to_dataframe(sections)
 
-    def _convert_to_dataframe(self, sections: Iterable[Section]) -> pd.DataFrame:
+    def _convert_to_dataframe(self, sections: Iterable[Section]) -> pl.DataFrame:
         sections_list_of_dicts = [section.to_dict() for section in self._sections]
-        return pd.json_normalize(sections_list_of_dicts, sep="_")
+        return pl.DataFrame(
+            [_flatten(section) for section in sections_list_of_dicts],
+            infer_schema_length=None,
+        )
 
-    def build(self) -> pd.DataFrame:
+    def build(self) -> pl.DataFrame:
         return self._df
+
+
+def _flatten(data: dict, prefix: str = "", separator: str = "_") -> dict:
+    """
+    Flatten nested dicts by joining the keys with the separator. The flattened keys
+    are placed after the other keys. Other values that are no scalars, e.g. lists of
+    coordinates, are converted to their string representation.
+    """
+    result: dict[str, Any] = {}
+    nested: dict[str, Any] = {}
+    for key, value in data.items():
+        name = f"{prefix}{separator}{key}" if prefix else key
+        if isinstance(value, dict):
+            nested |= _flatten(value, name, separator)
+        elif isinstance(value, (list, tuple, set)):
+            result[name] = str(value)
+        else:
+            result[name] = value
+    return result | nested
 
 
 class EventListExcelExporter(EventListExporter):
@@ -220,45 +293,58 @@ class EventListExcelExporter(EventListExporter):
     def _write_to_excel(
         self,
         save_file_path: Path,
-        df_events: pd.DataFrame,
-        df_sections: pd.DataFrame,
+        df_events: pl.DataFrame,
+        df_sections: pl.DataFrame,
         export_specification: EventExportSpecification,
     ) -> None:
         append = export_specification.export_mode.is_subsequent_write()
 
         if append:
-            writer = pd.ExcelWriter(
-                save_file_path, engine="openpyxl", mode="a", if_sheet_exists="overlay"
-            )
+            workbook = load_workbook(save_file_path)
         else:
-            writer = pd.ExcelWriter(save_file_path, engine="openpyxl")
+            workbook = Workbook()
+            for sheet in workbook.worksheets:
+                workbook.remove(sheet)
 
-        header = not append
-
-        startrow_events = writer.sheets["Events"].max_row if append else 0
-        startrow_sections = writer.sheets["Sections"].max_row if append else 0
-
-        df_events.to_excel(
-            writer,
-            index=False,
-            sheet_name="Events",
-            startrow=startrow_events,
-            header=header,
-        )
-        df_sections.to_excel(
-            writer,
-            index=False,
-            sheet_name="Sections",
-            startrow=startrow_sections,
-            header=header,
-        )
-        writer.close()
+        _write_to_sheet(workbook, EVENTS_SHEET, df_events, append)
+        _write_to_sheet(workbook, SECTIONS_SHEET, df_sections, append)
+        workbook.save(save_file_path)
+        workbook.close()
 
     def get_extension(self) -> str:
         return f".{EXTENSION_EXCEL}"
 
     def get_name(self) -> str:
         return OTC_EXCEL_FORMAT_NAME
+
+
+def _write_to_sheet(
+    workbook: Workbook, sheet_name: str, data: pl.DataFrame, append: bool
+) -> None:
+    """
+    Write the data to the sheet. Writes the header if not appending. Otherwise, the
+    data is appended below the last row of the existing sheet.
+    """
+    sheet: Worksheet
+    if append and sheet_name in workbook.sheetnames:
+        sheet = workbook[sheet_name]
+        start_row = sheet.max_row + 1
+    else:
+        sheet = workbook.create_sheet(sheet_name)
+        start_row = 1
+
+    if not append:
+        for column_index, column in enumerate(data.columns, start=1):
+            cell = sheet.cell(row=start_row, column=column_index, value=column)
+            cell.font = _HEADER_FONT
+            cell.border = _HEADER_BORDER
+            cell.alignment = _HEADER_ALIGNMENT
+        start_row += 1
+
+    for row_index, row in enumerate(data.iter_rows(), start=start_row):
+        for column_index, value in enumerate(row, start=1):
+            if value is not None:
+                sheet.cell(row=row_index, column=column_index, value=value)
 
 
 class EventListCSVExporter(EventListExporter):
@@ -282,13 +368,12 @@ class EventListCSVExporter(EventListExporter):
     def _write_to_csv(
         self,
         save_file_path: Path,
-        df_events: pd.DataFrame,
+        df_events: pl.DataFrame,
         export_specification: EventExportSpecification,
     ) -> None:
         append = export_specification.export_mode.is_subsequent_write()
-        header = not append
-        write_mode: Literal["w", "a"] = "a" if append else "w"
-        df_events.to_csv(save_file_path, index=False, mode=write_mode, header=header)
+        with open(save_file_path, "ab" if append else "wb") as file:
+            df_events.write_csv(file, include_header=not append)
 
     def get_extension(self) -> str:
         return f".{EXTENSION_CSV}"
