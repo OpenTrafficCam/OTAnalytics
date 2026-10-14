@@ -5,8 +5,10 @@ from polars.testing import assert_frame_equal
 
 from OTAnalytics.domain.otc_classes import OtcClasses
 from OTAnalytics.domain.track import TRACK_CLASSIFICATION, TRACK_ID, Track
-from OTAnalytics.domain.track_dataset.track_dataset import TRACK_GEOMETRY_FACTORY
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
+)
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.calculation_strategy import (
     DETECTION_RATE,
     DetectionRateByLength,
@@ -23,12 +25,12 @@ from tests.unit.OTAnalytics.plugin_number_of_tracks_to_be_validated.conftest imp
 def track_data(
     track_perfect: Track,
     track_two_false_detection_classes: Track,
-    track_geometry_factory: TRACK_GEOMETRY_FACTORY,
 ) -> DataFrame:
-    dataset = PandasTrackDataset.from_list(
-        [track_perfect, track_two_false_detection_classes], track_geometry_factory
+    dataset = PolarsTrackDataset.from_list(
+        [track_perfect, track_two_false_detection_classes],
+        PolarsTrackGeometryDataset.from_track_dataset,
     )
-    return pl.from_pandas(dataset.get_data().reset_index())
+    return dataset.get_data()
 
 
 class TestDetectionRateByPercentile:

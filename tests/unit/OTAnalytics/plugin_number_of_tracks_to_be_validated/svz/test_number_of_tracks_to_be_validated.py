@@ -7,8 +7,10 @@ from polars.testing import assert_frame_equal
 
 from OTAnalytics.domain.otc_classes import OtcClasses
 from OTAnalytics.domain.track import TRACK_CLASSIFICATION, TRACK_ID, Track
-from OTAnalytics.domain.track_dataset.track_dataset import TRACK_GEOMETRY_FACTORY
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
+)
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.calculation_strategy import (
     DETECTION_RATE,
 )
@@ -72,28 +74,27 @@ def given_track_dataset(
     track_two_false_detection_classes: Track,
     track_with_no_assignment: Track,
     track_pedestrian: Track,
-    track_geometry_factory: TRACK_GEOMETRY_FACTORY,
-) -> PandasTrackDataset:
-    return PandasTrackDataset.from_list(
+) -> PolarsTrackDataset:
+    return PolarsTrackDataset.from_list(
         [
             track_perfect,
             track_two_false_detection_classes,
             track_with_no_assignment,
             track_pedestrian,
         ],
-        track_geometry_factory,
+        PolarsTrackGeometryDataset.from_track_dataset,
     )
 
 
-def to_polars(dataset: PandasTrackDataset, tracks: list[Track]) -> DataFrame:
-    data = pl.from_pandas(dataset.get_data().reset_index())
+def to_polars(dataset: PolarsTrackDataset, tracks: list[Track]) -> DataFrame:
+    data = dataset.get_data()
     track_ids = [track.id.id for track in tracks]
     return data.filter(pl.col(TRACK_ID).is_in(track_ids))
 
 
 @pytest.fixture
 def given_tracks_provider(
-    given_track_dataset: PandasTrackDataset,
+    given_track_dataset: PolarsTrackDataset,
     track_perfect: Track,
     track_two_false_detection_classes: Track,
     track_pedestrian: Track,
@@ -153,7 +154,7 @@ def given_rates_builder() -> MetricRatesBuilder:
 
 @pytest.fixture
 def expected_tracks_assigned_to_flows_dataframe(
-    given_track_dataset: PandasTrackDataset,
+    given_track_dataset: PolarsTrackDataset,
     track_perfect: Track,
     track_two_false_detection_classes: Track,
 ) -> DataFrame:
