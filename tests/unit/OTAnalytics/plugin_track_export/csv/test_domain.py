@@ -2,11 +2,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import Mock
 
-import pandas as pd
+import polars as pl
 
 from OTAnalytics.domain import track
 from OTAnalytics.domain.track_dataset.track_dataset import TRACK_GEOMETRY_FACTORY
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
+from OTAnalytics.plugin_datastore.python_track_store import PythonTrackDataset
 from OTAnalytics.plugin_track_export.csv.writers.domain import (
     DomainTrackDatasetCsvWriter,
 )
@@ -21,7 +21,7 @@ class TestDomainTrackDatasetCsvWriter:
         output_file_csv: Path,
     ) -> None:
         track_builder = append_sample_data(track_builder)
-        dataset = PandasTrackDataset.from_list(
+        dataset = PythonTrackDataset.from_list(
             tracks=[track_builder.build_track()],
             track_geometry_factory=track_geometry_factory,
         )
@@ -38,9 +38,9 @@ class TestDomainTrackDatasetCsvWriter:
 
         target.write(given.dataset, given.output_path, append=False)
 
-        result = pd.read_csv(given.output_path)
+        result = pl.read_csv(given.output_path)
         assert track.TRACK_CLASSIFICATION in result.columns
-        assert result[track.TRACK_CLASSIFICATION].iloc[0] == "car"
+        assert result[track.TRACK_CLASSIFICATION][0] == "car"
 
     def test_write_calls_to_dict_on_detections(self, output_file_csv: Path) -> None:
         given = create_given(output_file_csv)
@@ -69,7 +69,7 @@ class TestDomainTrackDatasetCsvWriter:
         target.write(given.dataset, given.output_path, append=False)
         target.write(given.dataset, given.output_path, append=True)
 
-        result = pd.read_csv(given.output_path)
+        result = pl.read_csv(given.output_path)
         assert len(result) == 2
 
 
