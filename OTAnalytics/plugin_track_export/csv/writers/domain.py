@@ -1,11 +1,12 @@
+from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
-from pandas import DataFrame
+import polars as pl
 
 from OTAnalytics.domain import track
 from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
-from OTAnalytics.plugin_track_export.csv.writers.pandas import set_column_order
+from OTAnalytics.plugin_track_export.csv.writers.polars import set_column_order_polars
 
 
 class DomainTrackDatasetCsvWriter:
@@ -18,13 +19,24 @@ class DomainTrackDatasetCsvWriter:
         for _track in domain_dataset.as_list():
             track_classification = _track.classification
             for detection in _track.detections:
-                current = detection.to_dict()
+                current = {
+                    key: _to_csv_value(value)
+                    for key, value in detection.to_dict().items()
+                }
                 current[track.TRACK_CLASSIFICATION] = track_classification
                 detections.append(current)
-        dataframe = set_column_order(DataFrame(detections))
-        dataframe.to_csv(
-            output_path,
-            index=False,
-            header=not append,
-            mode="a" if append else "w",
+        dataframe = set_column_order_polars(
+            pl.DataFrame(detections, infer_schema_length=None)
         )
+        with open(output_path, "ab" if append else "wb") as file:
+            dataframe.write_csv(file, include_header=not append)
+
+
+def _to_csv_value(value: Any) -> Any:
+    """
+    Convert date times and booleans to their string representation, e.g.
+    2023-05-24 08:00:00.050000+00:00 and True.
+    """
+    if isinstance(value, (datetime, bool)):
+        return str(value)
+    return value

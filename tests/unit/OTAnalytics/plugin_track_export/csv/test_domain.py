@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -71,6 +72,22 @@ class TestDomainTrackDatasetCsvWriter:
 
         result = pl.read_csv(given.output_path)
         assert len(result) == 2
+
+    def test_write_date_times_and_booleans_as_python_strings(
+        self, output_file_csv: Path
+    ) -> None:
+        given = create_given(output_file_csv)
+        given.detection_mock.to_dict.return_value |= {
+            track.OCCURRENCE: datetime(2023, 1, 1, 0, 0, 0, 50000, tzinfo=timezone.utc),
+            track.INTERPOLATED_DETECTION: True,
+        }
+        target = create_target()
+
+        target.write(given.dataset, given.output_path, append=False)
+
+        result = pl.read_csv(given.output_path, infer_schema=False)
+        assert result[track.OCCURRENCE][0] == "2023-01-01 00:00:00.050000+00:00"
+        assert result[track.INTERPOLATED_DETECTION][0] == "True"
 
 
 @dataclass
