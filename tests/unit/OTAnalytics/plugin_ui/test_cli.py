@@ -977,6 +977,7 @@ class TestOTAnalyticsCli:
             tracks=Mock(spec=TrackDataset),
             detections_metadata=[DetectionMetadata(car), DetectionMetadata(bicyclist)],
             videos_metadata=[first_video, second_video],
+            geo_only_per_file=[False, False],
         )
         track_parser = mock_cli_bulk_dependencies[self.TRACK_PARSER]
         track_parser.parse_files.return_value = parse_result
