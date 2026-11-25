@@ -682,7 +682,6 @@ def get_section_offset(section: Section) -> RelativeOffsetCoordinate:
 
 
 class PolarsIntersectionPointsDataset(IntersectionPointsDataset):
-
     def __init__(self, points: Optional[pl.DataFrame] = None) -> None:
         if points is None:
             self._points = pl.DataFrame()
