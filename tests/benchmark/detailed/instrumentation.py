@@ -270,12 +270,15 @@ def _time_image_delivery(recorder: SpanRecorder) -> None:
     from nicegui.elements import image, interactive_image
 
     _patch(recorder, interactive_image.InteractiveImage, "set_source")
-    # Versions of the application encoding PIL images with NiceGUI.
-    original = image.pil_to_base64
-    timed = recorder.timed(_fixed("encode.pil_to_base64"))(original)
-    for module in list(sys.modules.values()):
-        name = getattr(module, "__name__", "") or ""
-        if name.startswith("nicegui") and getattr(module, "pil_to_base64", None) is (
-            original
-        ):
-            setattr(module, "pil_to_base64", timed)
+    # Versions of the application encoding PIL images with NiceGUI. NiceGUI 2
+    # encodes them with pil_to_base64, NiceGUI 4 writes them with pil_to_tempfile.
+    for function_name in ("pil_to_base64", "pil_to_tempfile"):
+        original = getattr(image, function_name, None)
+        if original is None:
+            continue
+        timed = recorder.timed(_fixed("encode.pil_to_base64"))(original)
+        for module in list(sys.modules.values()):
+            name = getattr(module, "__name__", "") or ""
+            patched = getattr(module, function_name, None)
+            if name.startswith("nicegui") and patched is original:
+                setattr(module, function_name, timed)
