@@ -182,3 +182,8 @@ Thumbs.db
 
 #profiling
 profiles/
+results/
+docs/
+
+# super-linter results
+.super-linter
