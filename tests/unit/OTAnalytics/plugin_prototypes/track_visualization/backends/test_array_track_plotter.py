@@ -49,7 +49,7 @@ class TestArrayTrackPlotter:
         scene_builder = Mock(spec=SceneBuilder)
         scene_builder.build.return_value = scene
         palette = Mock(spec=ColorPaletteProvider)
-        palette.get.return_value = COLOR_PALETTE
+        palette.get_numeric.return_value = COLOR_PALETTE
         rendered = numpy.zeros((2, 3, 4), numpy.uint8)
         renderer = Mock(spec=RasterRenderer)
         renderer.render.return_value = rendered
@@ -74,7 +74,7 @@ class TestArrayTrackPlotter:
         data_provider = Mock(spec=PolarsDataFrameProvider)
         data_provider.get_data.return_value = tracks.head(5_000)
         palette = Mock(spec=ColorPaletteProvider)
-        palette.get.return_value = COLOR_PALETTE
+        palette.get_numeric.return_value = COLOR_PALETTE
         factory = ArrayTrackPlotterFactory(OpenCvRenderer(), image_factory)
 
         plotters = [
@@ -104,7 +104,7 @@ class TestArrayTrackPlotter:
             ]
         )
         palette = Mock(spec=ColorPaletteProvider)
-        palette.get.return_value = COLOR_PALETTE
+        palette.get_numeric.return_value = COLOR_PALETTE
         factory = ArrayTrackPlotterFactory(renderer, NumpyImageFactory())
         plotter = factory.create_track_geometry_plotter(
             data_provider, palette, alpha=1, enable_legend=True
