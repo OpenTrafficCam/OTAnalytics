@@ -37,7 +37,7 @@ class ArrayTrackPlotter(TrackPlotter):
     Args:
         data_provider (PolarsDataFrameProvider): detections to plot.
         scene_builder (SceneBuilder): converts the detections into a scene.
-        color_palette_provider (ColorPaletteProvider): color per classification.
+        color_palette_provider (ColorPaletteProvider): RGB color per classification.
         renderer (RasterRenderer): render backend.
         track_image_factory (TrackImageFactory): wraps the rendered array.
     """
@@ -58,7 +58,7 @@ class ArrayTrackPlotter(TrackPlotter):
 
     def plot(self, width: int, height: int) -> TrackImage:
         scene = self._scene_builder.build(
-            self._data_provider.get_data(), self._color_palette_provider.get()
+            self._data_provider.get_data(), self._color_palette_provider.get_numeric()
         )
         image = self._renderer.render(
             scene, Viewport.full(width, height), width=width, height=height
