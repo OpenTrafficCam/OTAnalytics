@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 import polars as pl
 
@@ -62,11 +62,22 @@ def count_to_dataframe(count: Count) -> pl.DataFrame:
 
 
 def count_dict_to_dataframe(count_dict: dict[Tag, int]) -> pl.DataFrame:
+    return tag_values_to_dataframe(
+        {tag: {"count": value} for tag, value in count_dict.items()}
+    )
+
+
+def tag_values_to_dataframe(values: dict[Tag, dict[str, Any]]) -> pl.DataFrame:
+    """Convert values per tag into the columns of the counts CSV format.
+
+    The levels of the tags become the leading columns, the given values the
+    trailing ones.
+    """
     # setup dataframe
     indexed: list[dict] = []
-    for tag, value in count_dict.items():
+    for tag, columns in values.items():
         result_dict: dict = tag.as_dict()
-        result_dict["count"] = value
+        result_dict.update(columns)
         indexed.append(result_dict)
     dataframe = pl.DataFrame(indexed, infer_schema_length=None)
 
@@ -292,7 +303,6 @@ class AddSectionInformationExporterFactory(ExporterFactory):
 
 
 class CacheException(Exception):
-
     def __init__(
         self,
         message: str,
@@ -308,7 +318,6 @@ class CacheException(Exception):
 
 
 class CachedExporterFactory(ExporterFactory):
-
     def __init__(self, other: ExporterFactory) -> None:
         self.other = other
         self._cache: dict[tuple[str, str], Exporter] = dict()
