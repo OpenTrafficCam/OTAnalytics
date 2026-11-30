@@ -32,7 +32,7 @@ dependencies = [
     "more-itertools==10.7.0",
     "nicegui==4.0.0",
     "numpy==2.1.1",
-    "opencv-python-headless==5.0.0.93",
+    "opencv-python-headless==5.1.0.95",
     "openpyxl==3.1.5",
     "pandas==2.3.3",
     "pillow==13.0.0",
