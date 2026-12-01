@@ -20,9 +20,10 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 import requests
 from playwright.sync_api import Error as PlaywrightError
@@ -69,9 +70,22 @@ from OTAnalytics.plugin_ui.visualization.visualization import (
     NOT_ASSIGNED_TO_FLOWS,
     NOT_INTERSECTING_SECTIONS,
 )
+from tests.benchmark import otcamera19
 from tests.benchmark.detailed.analysis import (
-    ACTIONS,
+    ACTION_BOUNDING_BOXES,
+    ACTION_DATE_FILTER_APPLY,
+    ACTION_DATE_FILTER_NEXT,
+    ACTION_POINTS_ALL,
+    ACTION_POINTS_ASSIGNED,
+    ACTION_POINTS_INTERSECTING,
+    ACTION_POINTS_NOT_ASSIGNED,
+    ACTION_POINTS_NOT_INTERSECTING,
+    ACTION_TRACKS_ASSIGNED,
+    ACTION_TRACKS_INTERSECTING,
+    ACTION_TRACKS_NOT_ASSIGNED,
+    ACTION_TRACKS_NOT_INTERSECTING,
     CREATE_EVENTS,
+    LAYER_ACTIONS,
     LOAD,
     MARK_HIDDEN,
     MARK_HIDE_CLICK,
@@ -84,6 +98,7 @@ from tests.benchmark.detailed.analysis import (
     MARK_VIDEO_CLICK,
     MARK_VIDEO_SHOWN,
     MARKS_FILE,
+    MILLISECONDS,
     RUN_FILE,
     SPANS_FILE,
     action_click,
@@ -109,41 +124,24 @@ except ImportError:
 REPOSITORY = Path(__file__).parents[3]
 APP_LOG_FILE = "app.log"
 """Project of the benchmark data. Its video, sections and flows are used."""
-PROJECT_TEMPLATE = REPOSITORY / "tests" / "data" / "OTCamera19_FR20_2023-05-24.otconfig"
+PROJECT_TEMPLATE = otcamera19.otconfig_file(otcamera19.DATA_DIRECTORY)
 PROJECT_FILE = "benchmark.otconfig"
 SHOW_TRACKS = "Show tracks"
 SHOW_START_END_POINTS = "Show start and end points"
 SHOW_DETECTIONS = "Show detections of current frame"
 BOUNDING_BOX = "Bounding Box"
-"""Group and name of the layer shown by each layer action of ACTIONS."""
-LAYER_ACTIONS = {
-    "tracks: intersecting sections": (SHOW_TRACKS, INTERSECTING_SECTIONS),
-    "tracks: not intersecting sections": (SHOW_TRACKS, NOT_INTERSECTING_SECTIONS),
-    "tracks: assigned to flows": (SHOW_TRACKS, ASSIGNED_TO_FLOWS),
-    "tracks: not assigned to flows": (SHOW_TRACKS, NOT_ASSIGNED_TO_FLOWS),
-    "start and end points: all": (SHOW_START_END_POINTS, ALL),
-    "start and end points: intersecting sections": (
-        SHOW_START_END_POINTS,
-        INTERSECTING_SECTIONS,
-    ),
-    "start and end points: not intersecting sections": (
-        SHOW_START_END_POINTS,
-        NOT_INTERSECTING_SECTIONS,
-    ),
-    "start and end points: assigned to flows": (
-        SHOW_START_END_POINTS,
-        ASSIGNED_TO_FLOWS,
-    ),
-    "start and end points: not assigned to flows": (
-        SHOW_START_END_POINTS,
-        NOT_ASSIGNED_TO_FLOWS,
-    ),
+"""Group and name of the layer shown by each action of LAYER_ACTIONS."""
+LAYER_OF_ACTION = {
+    ACTION_TRACKS_INTERSECTING: (SHOW_TRACKS, INTERSECTING_SECTIONS),
+    ACTION_TRACKS_NOT_INTERSECTING: (SHOW_TRACKS, NOT_INTERSECTING_SECTIONS),
+    ACTION_TRACKS_ASSIGNED: (SHOW_TRACKS, ASSIGNED_TO_FLOWS),
+    ACTION_TRACKS_NOT_ASSIGNED: (SHOW_TRACKS, NOT_ASSIGNED_TO_FLOWS),
+    ACTION_POINTS_ALL: (SHOW_START_END_POINTS, ALL),
+    ACTION_POINTS_INTERSECTING: (SHOW_START_END_POINTS, INTERSECTING_SECTIONS),
+    ACTION_POINTS_NOT_INTERSECTING: (SHOW_START_END_POINTS, NOT_INTERSECTING_SECTIONS),
+    ACTION_POINTS_ASSIGNED: (SHOW_START_END_POINTS, ASSIGNED_TO_FLOWS),
+    ACTION_POINTS_NOT_ASSIGNED: (SHOW_START_END_POINTS, NOT_ASSIGNED_TO_FLOWS),
 }
-"""Bounding boxes of the current frame. They are shown after applying the date
-filter, without it the current frame shows no detections."""
-BOUNDING_BOXES = "bounding boxes"
-DATE_FILTER_APPLY = "date filter: apply"
-DATE_FILTER_NEXT = "date filter: next window"
 """Time to wait for an action to change the image, long enough for matplotlib to
 render the layers of all sections for eight track files. A layer without anything
 to show leaves the image as it is, the action is then reported as not measured."""
@@ -156,6 +154,32 @@ GRID_ROWS = ".ag-center-cols-container .ag-row"
 GRID_VIEWPORT = ".ag-body-viewport"
 GRID_SCROLL_STEP_PX = 150
 POLL_INTERVAL_S = 0.02
+"""Time for the main page to show its project form after opening it."""
+PAGE_READY_TIMEOUT_MS = 60_000
+SERVER_POLL_INTERVAL_S = 0.5
+SERVER_REQUEST_TIMEOUT_S = 1
+APP_STOP_TIMEOUT_S = 10
+"""Pauses for the UI to finish rendering after a step, where no element signals
+that it is done. They are generous guesses, not measured, and only delay the
+steps that are not timed."""
+TAB_SWITCH_SETTLE_MS = 200
+"""Time for the file picker dialog to list its start directory."""
+PICKER_OPEN_SETTLE_MS = 500
+"""Time for the file picker to list a directory after double-clicking it."""
+DIRECTORY_OPEN_SETTLE_MS = 300
+"""Time for the sections or flows table to render after switching to its tab."""
+TABLE_TAB_SETTLE_MS = 500
+"""Time between clicks on rows, so that each click is processed separately."""
+ROW_CLICK_SETTLE_MS = 100
+"""Time for the file picker grid to show its first rows."""
+GRID_READY_TIMEOUT_MS = 10_000
+ROW_CLICK_TIMEOUT_MS = 2_000
+ROW_SELECT_ATTEMPTS = 5
+"""Scroll steps through the grid before giving up, enough for a few thousand
+rows."""
+GRID_SCROLL_STEPS = 200
+"""Time for the virtualized grid to render the rows after scrolling."""
+GRID_SCROLL_SETTLE_MS = 50
 """Time without recorded steps after which the application counts as idle."""
 IDLE_S = 0.5
 ARIA_CHECKED = "aria-checked"
@@ -190,7 +214,6 @@ def run_scenario(scenario: Scenario, directory: Path) -> None:
     Raises:
         ScenarioError: if the application cannot be started or a step times out.
     """
-    _check_actions()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / RUN_FILE).write_text(
         json.dumps(
@@ -211,14 +234,6 @@ def run_scenario(scenario: Scenario, directory: Path) -> None:
             _drive(scenario, project, spans_file, marks)
     finally:
         _stop(app)
-
-
-def _check_actions() -> None:
-    """Every action evaluated by `analysis` must be performed by the scenario."""
-    performed = {*LAYER_ACTIONS, BOUNDING_BOXES, DATE_FILTER_APPLY, DATE_FILTER_NEXT}
-    if performed != set(ACTIONS):
-        differing = performed ^ set(ACTIONS)
-        raise ScenarioError(f"Actions of scenario and analysis differ: {differing}")
 
 
 def _write_project(video_file: Path, file: Path) -> Path:
@@ -273,18 +288,18 @@ def _wait_for_server(app: subprocess.Popen, log_file: Path) -> None:
         if app.poll() is not None:
             raise ScenarioError(f"The application stopped, see {log_file}")
         try:
-            if requests.get(BASE_URL, timeout=1).ok:
+            if requests.get(BASE_URL, timeout=SERVER_REQUEST_TIMEOUT_S).ok:
                 return
         except requests.ConnectionError:
             pass
-        time.sleep(0.5)
+        time.sleep(SERVER_POLL_INTERVAL_S)
     raise ScenarioError(f"The application did not start, see {log_file}")
 
 
 def _stop(app: subprocess.Popen) -> None:
     app.terminate()
     try:
-        app.wait(timeout=10)
+        app.wait(timeout=APP_STOP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         app.kill()
         app.wait()
@@ -306,21 +321,23 @@ def _drive(scenario: Scenario, project: Path, spans_file: Path, output: Any) -> 
         try:
             page = browser.new_page(viewport=VIEWPORT)  # type: ignore[arg-type]
             page.goto(BASE_URL + ENDPOINT_MAIN_PAGE)
-            page.get_by_text("Project").first.wait_for(state="visible", timeout=60000)
+            page.get_by_text("Project").first.wait_for(
+                state="visible", timeout=PAGE_READY_TIMEOUT_MS
+            )
             canvas = search_for_marker_element(page, MARKER_INTERACTIVE_IMAGE).first
             session = _Session(
                 page, canvas.locator("img").first, _Marks(output), spans_file
             )
 
-            before = session.source()
+            session.remember_image()
             session.mark(MARK_VIDEO_CLICK)
             _open_project(page, project)
-            _wait_for_change(session.image, before, PLOT_TIMEOUT_S, "the video frame")
+            _wait_for_new_image(session.image, PLOT_TIMEOUT_S, "the video frame")
             session.mark(MARK_VIDEO_SHOWN)
             page.wait_for_timeout(SETTLE_MS)
 
             search_for_marker_element(page, MARKER_TRACK_TAB).first.click()
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(TAB_SWITCH_SETTLE_MS)
             page.get_by_text(
                 resources.get(AddTracksKeys.BUTTON_ADD_TRACKS), exact=True
             ).click()
@@ -344,7 +361,8 @@ def _drive(scenario: Scenario, project: Path, spans_file: Path, output: Any) -> 
             _by_marker(page, MARKER_UPDATE_FLOW_HIGHLIGHTING).click()
             # Creating events calls nested instances, the outermost ends last.
             _wait_for_span(spans_file, CREATE_EVENTS, LOAD_TIMEOUT_S, depth=0)
-            for action, (group, name) in LAYER_ACTIONS.items():
+            for action in LAYER_ACTIONS:
+                group, name = LAYER_OF_ACTION[action]
                 checkbox = _by_marker(page, layer_marker(group, name))
                 checkbox.scroll_into_view_if_needed()
                 session.measure(checkbox, action)
@@ -369,16 +387,16 @@ class _Session:
     mark: "_Marks"
     spans_file: Path
 
-    def source(self) -> str:
-        return _source(self.image)
+    def remember_image(self) -> None:
+        _remember_image(self.image)
 
     def measure(self, element: Locator, action: str) -> None:
         """Click an element and record when the browser shows the changed image."""
         self.wait_until_idle()
-        before = self.source()
+        self.remember_image()
         self._click_until_toggled(element, lambda: self.mark(action_click(action)))
         try:
-            _wait_for_change(self.image, before, ACTION_TIMEOUT_S, action)
+            _wait_for_new_image(self.image, ACTION_TIMEOUT_S, action)
         except ScenarioError:
             print(f"    {action}: the image did not change, not measured")
             self._screenshot(f"not-measured_{_slug(action)}.png")
@@ -398,21 +416,21 @@ class _Session:
     def toggle(self, element: Locator, click: str, done: str) -> str:
         """Click an element, record when the image changed and return the image."""
         self.wait_until_idle()
-        before = self.source()
+        self.remember_image()
         self.mark(click)
         element.click()
-        after = _wait_for_change(self.image, before, PLOT_TIMEOUT_S, done)
+        _wait_for_new_image(self.image, PLOT_TIMEOUT_S, done)
         self.mark(done)
         self.page.wait_for_timeout(SETTLE_MS)
-        return after
+        return _source(self.image)
 
     def click_quietly(self, element: Locator) -> None:
         """Click an element and wait for the image to settle, without measuring."""
         self.wait_until_idle()
-        before = self.source()
+        self.remember_image()
         self._click_until_toggled(element, lambda: None)
         try:
-            _wait_for_change(self.image, before, ACTION_TIMEOUT_S, "the image")
+            _wait_for_new_image(self.image, ACTION_TIMEOUT_S, "the image")
         except ScenarioError:
             pass
         self.page.wait_for_timeout(SETTLE_MS)
@@ -423,28 +441,34 @@ class _Session:
         """Click an element, again if a click on a checkbox got lost.
 
         A click while the UI re-renders, e.g. after creating events, can get lost.
-        A click arrived if the application records a step, as plotting starts at
-        once, or if the checkbox toggles. Only clicks on checkboxes are retried,
-        as only for them both signals tell whether the click arrived. `on_click`
-        runs right before each click, so that a mark is recorded for the click
-        that arrived.
+        A click arrived if the checkbox left its state, or if the application
+        recorded a step that started after the click, as plotting starts at once.
+        Steps that started before the click, e.g. still running ones, do not
+        count. Only clicks on checkboxes are retried, as only for them both
+        signals tell whether the click arrived. `on_click` runs right before each
+        click, so that a mark is recorded for the click that arrived.
         """
         checked = element.get_attribute(ARIA_CHECKED)
         for attempt in range(1, CLICK_ATTEMPTS + 1):
-            spans = self._spans_size()
+            spans_offset = self._spans_size()
             on_click()
+            clicked = time.perf_counter()
             element.click()
-            if checked is None or self._arrived(element, checked, spans):
+            if checked is None or self._arrived(
+                element, checked, spans_offset, clicked
+            ):
                 return
             print(f"    click {attempt} on a checkbox got lost, clicking again")
         raise ScenarioError("Clicking the checkbox did not toggle it")
 
-    def _arrived(self, element: Locator, checked: str, spans: int) -> bool:
+    def _arrived(
+        self, element: Locator, checked: str, spans_offset: int, clicked: float
+    ) -> bool:
         deadline = time.monotonic() + CLICK_ARRIVAL_TIMEOUT_S
         while time.monotonic() < deadline:
-            if self._spans_size() != spans:
-                return True
             if element.get_attribute(ARIA_CHECKED) != checked:
+                return True
+            if span_started_since(self.spans_file, spans_offset, clicked):
                 return True
             time.sleep(POLL_INTERVAL_S)
         return False
@@ -488,14 +512,14 @@ def _select_sections_and_flows(page: Page, resources: ResourceManager) -> None:
     ):
         # The tabs carry no marker in the page, they are found by their label.
         page.locator(".q-tab", has_text=resources.get(tab)).first.click()
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(TABLE_TAB_SETTLE_MS)
         table = _by_marker(page, table_marker)
         rows = table.locator("tbody .q-checkbox")
         if rows.count() == 0:
             raise ScenarioError(f"No rows to select in {table_marker}")
         for checkbox in rows.all():
             checkbox.click()
-            page.wait_for_timeout(100)
+            page.wait_for_timeout(ROW_CLICK_SETTLE_MS)
         page.wait_for_timeout(SETTLE_MS)
 
 
@@ -512,12 +536,12 @@ def _apply_date_filter(session: _Session) -> None:
     _by_marker(page, MARKER_FILTER_BY_DATE_BUTTON).click(force=True)
     apply = _by_marker(page, MARKER_FILTER_BY_DATE_APPLY_BUTTON)
     apply.wait_for(state="visible")
-    session.measure(apply, DATE_FILTER_APPLY)
+    session.measure(apply, ACTION_DATE_FILTER_APPLY)
     bounding_boxes = _by_marker(page, layer_marker(SHOW_DETECTIONS, BOUNDING_BOX))
     bounding_boxes.scroll_into_view_if_needed()
-    session.measure(bounding_boxes, BOUNDING_BOXES)
+    session.measure(bounding_boxes, ACTION_BOUNDING_BOXES)
     session.click_quietly(bounding_boxes)
-    session.measure(_by_marker(page, MARKER_NEXT_DATE_BUTTON), DATE_FILTER_NEXT)
+    session.measure(_by_marker(page, MARKER_NEXT_DATE_BUTTON), ACTION_DATE_FILTER_NEXT)
 
 
 def _by_marker(page: Page, marker: str) -> Locator:
@@ -533,17 +557,75 @@ def _source(image: Locator) -> str:
     return image.get_attribute("src") or ""
 
 
-def _wait_for_change(image: Locator, before: str, timeout_s: float, what: str) -> str:
+"""Remember the source of the image inside the browser, so that waiting for a new
+image does not transfer the data URL to Python."""
+REMEMBER_IMAGE_JS = "image => { window.__benchmarkImageBefore = image.src; }"
+"""Wait inside the browser until the image shows a source other than the remembered
+one, which loaded and decoded successfully, and the browser presented it. A failed
+load does not count. The image is presented with the frame after the next one."""
+WAIT_FOR_NEW_IMAGE_JS = """
+async (image, { timeoutMs, pollMs }) => {
+  const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    const source = image.src;
+    if (source !== window.__benchmarkImageBefore && image.complete) {
+      try {
+        await image.decode();
+        await nextFrame();
+        await nextFrame();
+        if (image.src === source && image.naturalWidth > 0) {
+          return true;
+        }
+      } catch (error) {
+        // Not decodable or replaced meanwhile, wait for the next image.
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  return false;
+}
+"""
+
+
+def _remember_image(image: Locator) -> None:
+    image.evaluate(REMEMBER_IMAGE_JS)
+
+
+def _wait_for_new_image(image: Locator, timeout_s: float, what: str) -> None:
+    """Wait until the browser presents a new image after `_remember_image`."""
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
+    while (remaining_s := deadline - time.monotonic()) > 0:
+        timing = {
+            "timeoutMs": remaining_s * MILLISECONDS,
+            "pollMs": POLL_INTERVAL_S * MILLISECONDS,
+        }
         try:
-            if (now := _source(image)) != before:
-                return now
+            if image.evaluate(WAIT_FOR_NEW_IMAGE_JS, timing):
+                return
         except PlaywrightError:
             # The browser can be too busy to answer, e.g. while drawing a large image.
-            pass
-        time.sleep(POLL_INTERVAL_S)
+            time.sleep(POLL_INTERVAL_S)
     raise ScenarioError(f"Timed out waiting for {what}")
+
+
+def span_started_since(spans_file: Path, offset: int, since: float) -> bool:
+    """Whether a span written after `offset` bytes of the spans file started at or
+    after `since`, i.e. was caused by something done at that time."""
+    if not spans_file.exists():
+        return False
+    with spans_file.open("rb") as spans:
+        spans.seek(offset)
+        lines = spans.read().decode(errors="replace").splitlines()
+    for line in lines:
+        try:
+            start = json.loads(line)["start"]
+        except (json.JSONDecodeError, KeyError, TypeError):
+            # The line is still being written.
+            continue
+        if start >= since:
+            return True
+    return False
 
 
 def _wait_for_span(
@@ -578,7 +660,7 @@ def _recorded(spans_file: Path, name: str, depth: Optional[int]) -> bool:
 
 def _select_in_picker(page: Page, files: list[Path]) -> None:
     """Navigate the file picker to the files and select all of them."""
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(PICKER_OPEN_SETTLE_MS)
     parts = files[0].parent.relative_to(REPOSITORY).parts
     for part, content in zip(parts, [*parts[1:], files[0].name]):
         _open_directory(page, part, content)
@@ -590,7 +672,7 @@ def _open_directory(page: Page, name: str, content: str) -> None:
     """Open a directory of the file picker, again if the double click got lost."""
     for _ in range(3):
         _find_row(page, name).dblclick()
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(DIRECTORY_OPEN_SETTLE_MS)
         try:
             _find_row(page, content)
             return
@@ -600,25 +682,29 @@ def _open_directory(page: Page, name: str, content: str) -> None:
 
 
 def _select_row(page: Page, name: str) -> None:
-    for _ in range(5):
+    for _ in range(ROW_SELECT_ATTEMPTS):
         try:
-            _find_row(page, name).click(modifiers=["ControlOrMeta"], timeout=2000)
-            page.wait_for_timeout(100)
+            _find_row(page, name).click(
+                modifiers=["ControlOrMeta"], timeout=ROW_CLICK_TIMEOUT_MS
+            )
+            page.wait_for_timeout(ROW_CLICK_SETTLE_MS)
             return
         except Exception:
             # The grid re-renders rows while scrolling, look for the row again.
-            page.wait_for_timeout(100)
+            page.wait_for_timeout(ROW_CLICK_SETTLE_MS)
     raise ScenarioError(f"Could not select {name} in the file picker")
 
 
 def _find_row(page: Page, name: str) -> Locator:
     """Row of the file picker showing the name, scrolling its virtualized grid."""
-    page.locator(GRID_ROWS).first.wait_for(state="visible", timeout=10000)
+    page.locator(GRID_ROWS).first.wait_for(
+        state="visible", timeout=GRID_READY_TIMEOUT_MS
+    )
     page.evaluate(
         f"() => document.querySelectorAll('{GRID_VIEWPORT}')"
         ".forEach(v => v.scrollTop = 0)"
     )
-    for _ in range(200):
+    for _ in range(GRID_SCROLL_STEPS):
         rows = page.locator(GRID_ROWS).filter(has_text=name)
         if rows.count() > 0 and rows.first.is_visible():
             return rows.first
@@ -626,5 +712,5 @@ def _find_row(page: Page, name: str) -> Locator:
             f"() => document.querySelectorAll('{GRID_VIEWPORT}')"
             f".forEach(v => v.scrollTop += {GRID_SCROLL_STEP_PX})"
         )
-        page.wait_for_timeout(50)
+        page.wait_for_timeout(GRID_SCROLL_SETTLE_MS)
     raise ScenarioError(f"Could not find {name} in the file picker")

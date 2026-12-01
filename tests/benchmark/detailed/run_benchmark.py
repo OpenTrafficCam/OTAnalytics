@@ -18,10 +18,12 @@ Usage:
 import argparse
 import math
 import sys
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Optional
 
+from tests.benchmark import otcamera19
 from tests.benchmark.detailed.analysis import (
     BACKENDS,
     RUN_FILE,
@@ -30,35 +32,21 @@ from tests.benchmark.detailed.analysis import (
     measure,
 )
 from tests.benchmark.detailed.report import render_report
-from tests.benchmark.detailed.scenario import REPOSITORY, Scenario, run_scenario
+from tests.benchmark.detailed.scenario import PROJECT_TEMPLATE, Scenario, run_scenario
 
-DATA_DIRECTORY = REPOSITORY / "tests" / "data"
-TRACK_FILES = [
-    DATA_DIRECTORY / f"OTCamera19_FR20_2023-05-24_{time}-00.ottrk"
-    for time in (
-        "08-00",
-        "08-15",
-        "08-30",
-        "08-45",
-        "09-00",
-        "09-15",
-        "09-30",
-        "09-45",
-    )
-]
-VIDEO_FILE = DATA_DIRECTORY / "OTCamera19_FR20_2023-05-24_08-00-00.mp4"
-FILE_COUNTS = (1, 2, 4, 8)
+DATA_DIRECTORY = otcamera19.DATA_DIRECTORY
+VIDEO_FILE = otcamera19.video_file(DATA_DIRECTORY)
 DEFAULT_ROUNDS = 2
 RESULTS_DIRECTORY = Path(__file__).parent / "results"
 REPORT_FILE = "report.md"
 
 
 def main(arguments: Optional[Sequence[str]] = None) -> None:
-    options = _parse(arguments)
+    options = parse(arguments)
     if options.report_only:
-        _write_report(options.report_only)
+        write_report(options.report_only, saved_runs(options.report_only))
         return
-    _check_test_data()
+    _check_test_data(options.files)
     backends = options.backends
     output: Path = options.output or RESULTS_DIRECTORY / datetime.now().strftime(
         "%Y-%m-%d_%H-%M-%S"
@@ -69,22 +57,31 @@ def main(arguments: Optional[Sequence[str]] = None) -> None:
         for files in options.files
         for backend in backends
     ]
+    directories: list[Path] = []
     for number, (round_, files, backend) in enumerate(runs, start=1):
         directory = output / f"{backend}_{files}-files_round-{round_}"
+        directories.append(directory)
         label = "file" if files == 1 else "files"
         print(f"[{number}/{len(runs)}] {backend}, {files} {label}, round {round_}")
         run_scenario(
-            Scenario(backend, TRACK_FILES[:files], VIDEO_FILE, round_), directory
+            Scenario(
+                backend,
+                otcamera19.track_files(DATA_DIRECTORY, files),
+                VIDEO_FILE,
+                round_,
+            ),
+            directory,
         )
         measurement = measure(load_run(directory))
         print(
             f"    load {measurement.overall['load']:,.0f} ms, "
             f"first plot {measurement.overall['first plot']:,.0f} ms"
         )
-    _write_report(output)
+    # Only the runs of this invocation, the directory may hold older ones.
+    write_report(output, directories)
 
 
-def _parse(arguments: Optional[Sequence[str]]) -> argparse.Namespace:
+def parse(arguments: Optional[Sequence[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--backends",
@@ -97,14 +94,16 @@ def _parse(arguments: Optional[Sequence[str]]) -> argparse.Namespace:
         "--files",
         nargs="+",
         type=int,
-        choices=range(1, len(TRACK_FILES) + 1),
-        default=list(FILE_COUNTS),
+        choices=range(1, otcamera19.TRACK_FILE_COUNT + 1),
+        default=list(otcamera19.FILE_COUNTS),
         metavar="COUNT",
-        help="numbers of track files to load (default: 1 2 4 8)",
+        help="numbers of track files to load (default: "
+        + " ".join(str(count) for count in otcamera19.FILE_COUNTS)
+        + ")",
     )
     parser.add_argument(
         "--rounds",
-        type=int,
+        type=_positive_int,
         default=DEFAULT_ROUNDS,
         help=f"runs per backend and number of files (default: {DEFAULT_ROUNDS})",
     )
@@ -122,26 +121,51 @@ def _parse(arguments: Optional[Sequence[str]]) -> argparse.Namespace:
     return parser.parse_args(arguments)
 
 
-def _check_test_data() -> None:
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
+    return number
+
+
+def required_test_data(file_counts: Sequence[int]) -> list[Path]:
+    """Project template, video and the track files the selected runs load."""
+    return [PROJECT_TEMPLATE, VIDEO_FILE, *_track_files(file_counts)]
+
+
+def _track_files(file_counts: Sequence[int]) -> list[Path]:
+    return otcamera19.track_files(DATA_DIRECTORY, max(file_counts))
+
+
+def _check_test_data(file_counts: Sequence[int]) -> None:
     """Fail early if test data is missing, and convert track files to feather.
 
     Converting a track file the first time it is loaded would add the conversion
-    to the measured loading time.
+    to the measured loading time. Only the track files of the selected runs are
+    checked and converted.
     """
     from OTAnalytics.plugin_parser.feathers_parser import use_feather_file
 
-    missing = [file for file in [*TRACK_FILES, VIDEO_FILE] if not file.exists()]
+    required = required_test_data(file_counts)
+    missing = [file for file in required if not file.exists()]
     if missing:
         names = "\n".join(f"  {file}" for file in missing)
         sys.exit(f"Missing test data:\n{names}")
-    for file in TRACK_FILES:
+    for file in _track_files(file_counts):
         use_feather_file(file)
 
 
-def _write_report(output: Path) -> None:
+def saved_runs(output: Path) -> list[Path]:
+    """Directories of all runs saved in the output directory."""
+    return sorted(run_file.parent for run_file in output.glob(f"*/{RUN_FILE}"))
+
+
+def write_report(output: Path, runs: Sequence[Path]) -> None:
+    """Write the report of the given run directories into the output directory."""
     measurements = [
-        measure(load_run(run_file.parent))
-        for run_file in sorted(output.glob(f"*/{RUN_FILE}"))
+        measure(load_run(directory))
+        for directory in runs
+        if (directory / RUN_FILE).exists()
     ]
     if not measurements:
         sys.exit(f"No runs found in {output}")

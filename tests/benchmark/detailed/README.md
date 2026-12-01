@@ -3,14 +3,17 @@
 Measures in the web UI how long it takes to load track files and to plot all their
 tracks, with the matplotlib and OpenCV plot backends and 1, 2, 4 and 8 track files of
 the benchmark data. It is a command line tool, not a pytest benchmark: it drives
-a browser and takes several minutes. Only the tests of its
-evaluation (`test_analysis.py`) run with pytest.
+a browser and takes several minutes. Only the tests of its evaluation and helpers
+(`test_analysis.py`, `test_scenario.py`, `test_run_benchmark.py`) run with pytest.
 
 ## Requirements
 
-- The benchmark data in `tests/data`: `OTCamera19_FR20_2023-05-24_08-00-00` to
-  `…_09-45-00` as `.ottrk` and the video `OTCamera19_FR20_2023-05-24_08-00-00.mp4`.
-  Missing feather files are converted before measuring.
+- The benchmark data in `tests/data`, as defined in `tests/benchmark/otcamera19.py`:
+  the track files `OTCamera19_FR20_2023-05-24_08-00-00` to `…_09-45-00` as
+  `.ottrk` (only as many as the selected runs load), the video
+  `OTCamera19_FR20_2023-05-24_08-00-00.mp4` and the project
+  `OTCamera19_FR20_2023-05-24.otconfig`. Missing feather files of the selected
+  track files are converted before measuring.
 - A Playwright browser: `uv run playwright install chromium`
 - Port 5099 must be free. The benchmarked application uses it, so that an instance
   running on the default port does not interfere.
@@ -32,7 +35,9 @@ uv run python -m tests.benchmark.detailed.run_benchmark --report-only <directory
 The runs are interleaved (round by round, then number of files, then backend), so
 that changes in the load of the machine affect all configurations alike. Results
 go to `results/<date and time>` (ignored by git), with one directory per run and
-the summary in `report.md`.
+the summary in `report.md`. The report covers only the runs of the invocation,
+even if `--output` names a directory with older runs; `--report-only` reports all
+runs of a directory.
 
 ## What a run does
 
@@ -81,9 +86,13 @@ derives the times from both, `report.py` summarizes the rounds.
 An action that does not change the image, e.g. a layer without anything to show,
 is reported as not measured (–).
 
-Times are mean (minimum–maximum) of the rounds in milliseconds. The browser polls
-for a new image every 20 ms, so times until something is visible have about that
-resolution.
+Times are mean (minimum–maximum) of the rounds in milliseconds. An image counts as
+visible once the browser loaded, decoded and presented it. The browser checks for a
+new image every 20 ms, so times until something is visible have about that
+resolution, plus up to two frames until the image is presented.
+
+If runs with the same number of files plotted different numbers of detections, the
+report lists the counts per backend, warns about it and leaves out their speedups.
 
 ## Files
 
@@ -96,3 +105,5 @@ resolution.
 | `analysis.py` | derives the overall times and the processing steps of a run |
 | `report.py` | summarizes the runs as Markdown tables |
 | `test_analysis.py` | tests of the evaluation, run with pytest |
+| `test_scenario.py` | tests of the scenario helpers, run with pytest |
+| `test_run_benchmark.py` | tests of the command line tool, run with pytest |
