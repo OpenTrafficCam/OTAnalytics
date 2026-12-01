@@ -51,6 +51,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
     TrackSegmentDataset,
     common_georeference_metadata,
+    is_open_window,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
@@ -698,6 +699,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             )
         if data.is_empty():
             return PolarsTrackIdSet()
+        if is_open_window(start, end):
+            return PolarsTrackIdSet(data.get_column(LEVEL_TRACK_ID).unique())
+        # Same bounds as overlaps_window, evaluated per track on its detections.
         overlapping = pl.lit(True)
         if end is not None:
             overlapping = overlapping & (pl.col(track.OCCURRENCE).min() <= end)

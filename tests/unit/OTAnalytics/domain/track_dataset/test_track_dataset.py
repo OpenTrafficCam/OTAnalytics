@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
@@ -6,6 +8,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     IncompatibleGeoreferenceMetadataError,
     TrackDataset,
     common_georeference_metadata,
+    is_open_window,
 )
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
 from tests.utils.assertions import assert_equal_track_properties
@@ -126,3 +129,21 @@ class TestCommonGeoreferenceMetadata:
     ) -> None:
         with pytest.raises(IncompatibleGeoreferenceMetadataError):
             common_georeference_metadata(metadata)
+
+
+WINDOW_BOUND = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    "start, end, expected",
+    [
+        (None, None, True),
+        (WINDOW_BOUND, None, False),
+        (None, WINDOW_BOUND, False),
+        (WINDOW_BOUND, WINDOW_BOUND, False),
+    ],
+)
+def test_is_open_window(
+    start: datetime | None, end: datetime | None, expected: bool
+) -> None:
+    assert is_open_window(start, end) is expected
