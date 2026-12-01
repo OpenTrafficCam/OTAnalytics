@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
-from typing import Mapping
+from dataclasses import dataclass
+from typing import Mapping, Optional
 
 import numpy
 import polars as pl
@@ -104,6 +105,47 @@ def finite_coordinates(data: DataFrame) -> DataFrame:
     return data.filter(pl.col(track.X).is_finite() & pl.col(track.Y).is_finite())
 
 
+@dataclass(frozen=True)
+class PreparedDetections:
+    """Drawable detections with category index and the colors of the categories.
+
+    Args:
+        data (DataFrame): detections with finite coordinates and CATEGORY column.
+        labels (tuple[str, ...]): label per category.
+        colors (ndarray): uint8 RGBA color per category.
+    """
+
+    data: DataFrame
+    labels: tuple[str, ...]
+    colors: ndarray
+
+    @property
+    def categories(self) -> ndarray:
+        return self.data.get_column(CATEGORY).to_numpy().astype(numpy.int32)
+
+
+def prepare_detections(
+    data: DataFrame, color_palette: Mapping[str, RgbColor], alpha: float
+) -> Optional[PreparedDetections]:
+    """Drop undrawable detections and encode the classification of the rest.
+
+    Args:
+        data (DataFrame): detections sorted by track id and occurrence.
+        color_palette (Mapping[str, RgbColor]): RGB color per classification.
+        alpha (float): transparency of the colors.
+
+    Returns:
+        Optional[PreparedDetections]: None if no detection can be drawn.
+    """
+    if data.is_empty():
+        return None
+    drawable = finite_coordinates(data)
+    if drawable.is_empty():
+        return None
+    encoded, labels, colors = CategoryColors(color_palette, alpha).encode(drawable)
+    return PreparedDetections(encoded, labels, colors)
+
+
 class TrackGeometrySceneBuilder(SceneBuilder):
     """One polyline per track, like `TrackGeometryPlotter`."""
 
@@ -113,22 +155,18 @@ class TrackGeometrySceneBuilder(SceneBuilder):
         self._enable_legend = enable_legend
 
     def build(self, data: DataFrame, color_palette: Mapping[str, RgbColor]) -> Scene:
-        if data.is_empty():
+        if (prepared := prepare_detections(data, color_palette, self._alpha)) is None:
             return Scene()
-        data, labels, colors = CategoryColors(color_palette, self._alpha).encode(
-            finite_coordinates(data)
-        )
-        starts = track_starts(data)
-        categories = data.get_column(CATEGORY).to_numpy()
+        starts = track_starts(prepared.data)
         polylines = PolylineLayer(
-            xy=to_coordinates(data),
+            xy=to_coordinates(prepared.data),
             starts=starts,
-            categories=categories[starts].astype(numpy.int32),
+            categories=prepared.categories[starts],
             thickness=self._thickness,
         )
         return Scene(
-            labels=labels,
-            colors=colors,
+            labels=prepared.labels,
+            colors=prepared.colors,
             polylines=(polylines,),
             legend=self._enable_legend,
         )
@@ -150,18 +188,19 @@ class TrackStartEndPointSceneBuilder(SceneBuilder):
         self._end_symbol = end_symbol
 
     def build(self, data: DataFrame, color_palette: Mapping[str, RgbColor]) -> Scene:
-        if data.is_empty():
+        if (prepared := prepare_detections(data, color_palette, self._alpha)) is None:
             return Scene()
-        data, labels, colors = CategoryColors(color_palette, self._alpha).encode(
-            finite_coordinates(data)
-        )
-        xy = to_coordinates(data)
-        categories = data.get_column(CATEGORY).to_numpy().astype(numpy.int32)
-        starts = track_starts(data)
-        ends = numpy.append(starts[1:], len(xy)) - 1
+        xy = to_coordinates(prepared.data)
+        categories = prepared.categories
+        starts = track_starts(prepared.data)
+        # A track ends right before the next track starts. The last track ends at
+        # the last detection. Subtracting one turns these exclusive bounds into the
+        # index of the last detection of each track.
+        next_track_starts = numpy.append(starts[1:], len(xy))
+        ends = next_track_starts - 1
         return Scene(
-            labels=labels,
-            colors=colors,
+            labels=prepared.labels,
+            colors=prepared.colors,
             markers=(
                 self._marker_layer(xy, categories, starts, self._start_symbol),
                 self._marker_layer(xy, categories, ends, self._end_symbol),
@@ -188,18 +227,15 @@ class PointSceneBuilder(SceneBuilder):
         self._symbol = symbol
 
     def build(self, data: DataFrame, color_palette: Mapping[str, RgbColor]) -> Scene:
-        if data.is_empty():
+        if (prepared := prepare_detections(data, color_palette, self._alpha)) is None:
             return Scene()
-        data, labels, colors = CategoryColors(color_palette, self._alpha).encode(
-            finite_coordinates(data)
-        )
         markers = MarkerLayer(
-            xy=to_coordinates(data),
-            categories=data.get_column(CATEGORY).to_numpy().astype(numpy.int32),
+            xy=to_coordinates(prepared.data),
+            categories=prepared.categories,
             symbol=self._symbol,
             size=self._size,
         )
-        return Scene(labels=labels, colors=colors, markers=(markers,))
+        return Scene(labels=prepared.labels, colors=prepared.colors, markers=(markers,))
 
 
 class BoundingBoxSceneBuilder(SceneBuilder):
@@ -212,12 +248,9 @@ class BoundingBoxSceneBuilder(SceneBuilder):
         self._thickness = thickness
 
     def build(self, data: DataFrame, color_palette: Mapping[str, RgbColor]) -> Scene:
-        if data.is_empty():
+        if (prepared := prepare_detections(data, color_palette, self._alpha)) is None:
             return Scene()
-        data, labels, colors = CategoryColors(color_palette, self._alpha).encode(
-            finite_coordinates(data)
-        )
-        boxes = to_coordinates(data, [track.X, track.Y, track.W, track.H])
+        boxes = to_coordinates(prepared.data, [track.X, track.Y, track.W, track.H])
         x, y, w, h = boxes.T
         corners = numpy.stack(
             [
@@ -231,8 +264,10 @@ class BoundingBoxSceneBuilder(SceneBuilder):
         polylines = PolylineLayer(
             xy=numpy.ascontiguousarray(corners.reshape(-1, 2), dtype=numpy.float32),
             starts=numpy.arange(len(boxes), dtype=numpy.int64) * self.CORNERS,
-            categories=data.get_column(CATEGORY).to_numpy().astype(numpy.int32),
+            categories=prepared.categories,
             thickness=self._thickness,
             closed=True,
         )
-        return Scene(labels=labels, colors=colors, polylines=(polylines,))
+        return Scene(
+            labels=prepared.labels, colors=prepared.colors, polylines=(polylines,)
+        )
