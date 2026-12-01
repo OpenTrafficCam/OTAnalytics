@@ -502,6 +502,13 @@ class EventDatasetFactory(ABC):
     def from_events(self, events: Iterable[Event]) -> EventDataset:
         raise NotImplementedError
 
+    def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
+        """Return the union of all datasets without duplicates."""
+        merged = self.empty()
+        for dataset in datasets:
+            merged = merged.add_all(dataset)
+        return merged
+
 
 @dataclass
 class EventRepositoryEvent:

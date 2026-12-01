@@ -106,6 +106,22 @@ class TestPolarsEventDataset:
 
         assert list(actual) == [event]
 
+    def test_factory_merges_many_datasets(self) -> None:
+        first, second, third = (create_event(second) for second in (1, 2, 3))
+
+        actual = PolarsEventDatasetFactory().merge(
+            [
+                dataset(third, first),
+                PolarsEventDatasetFactory().empty(),
+                _ListDataset([second, first]),  # type: ignore[list-item]
+            ]
+        )
+
+        assert list(actual) == [first, second, third]
+
+    def test_factory_merges_nothing_to_empty_dataset(self) -> None:
+        assert PolarsEventDatasetFactory().merge([]).is_empty()
+
     def test_filter_by_time_is_inclusive(self) -> None:
         events = [create_event(second) for second in (1, 2, 3)]
 

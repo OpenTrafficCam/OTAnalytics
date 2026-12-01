@@ -152,19 +152,7 @@ class PolarsEventDataset(EventDataset):
         return self._events.is_empty()
 
     def add_all(self, other: EventDataset) -> EventDataset:
-        other_dataset = (
-            other
-            if isinstance(other, PolarsEventDataset)
-            else PolarsEventDataset.from_events(other)
-        )
-        frames = [
-            frame
-            for frame in (self._events, other_dataset._events)
-            if not frame.is_empty()
-        ]
-        if not frames:
-            return PolarsEventDataset()
-        return PolarsEventDataset(pl.concat(frames, how="diagonal_relaxed"))
+        return _merge([self, other])
 
     def filter(
         self,
@@ -233,6 +221,27 @@ class PolarsEventDatasetFactory(EventDatasetFactory):
 
     def from_events(self, events: Iterable[Event]) -> EventDataset:
         return PolarsEventDataset.from_events(events)
+
+    def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
+        return _merge(datasets)
+
+
+def _merge(datasets: Iterable[EventDataset]) -> PolarsEventDataset:
+    """Concatenate all datasets at once, so that they are sorted only once."""
+    frames = [
+        frame
+        for frame in (_as_polars(dataset)._events for dataset in datasets)
+        if not frame.is_empty()
+    ]
+    if not frames:
+        return PolarsEventDataset()
+    return PolarsEventDataset(pl.concat(frames, how="diagonal_relaxed"))
+
+
+def _as_polars(dataset: EventDataset) -> PolarsEventDataset:
+    if isinstance(dataset, PolarsEventDataset):
+        return dataset
+    return PolarsEventDataset.from_events(dataset)
 
 
 def _as_utc(date: datetime) -> datetime:
