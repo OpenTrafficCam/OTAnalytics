@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
-from typing import Callable
 
 from OTAnalytics.application.analysis.intersect import RunIntersect
 from OTAnalytics.application.config import CLI_CUTTING_SECTION_MARKER
