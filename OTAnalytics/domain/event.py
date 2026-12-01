@@ -31,6 +31,12 @@ DATE_FORMAT: str = "%Y-%m-%d %H:%M:%S.%f"
 FILE_NAME_PATTERN = r"(?P<hostname>[A-Za-z0-9]+)_.*\..*"
 
 
+class ImproperFormattedFilename(Exception):
+    """This exception indicates an improper formatted file name."""
+
+    pass
+
+
 @dataclass(frozen=True, kw_only=True)
 class Event(DataclassValidation):
     """A traffic event triggered by some traffic event holding all necessary
@@ -258,6 +264,13 @@ class EventDatasetFactory(ABC):
     @abstractmethod
     def from_events(self, events: Iterable[Event]) -> EventDataset:
         raise NotImplementedError
+
+    def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
+        """Return the union of all datasets without duplicates."""
+        merged = self.empty()
+        for dataset in datasets:
+            merged = merged.add_all(dataset)
+        return merged
 
 
 @dataclass

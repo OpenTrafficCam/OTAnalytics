@@ -1,5 +1,7 @@
 import pickle
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from OTAnalytics.domain.event import Event
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
@@ -13,6 +15,7 @@ from OTAnalytics.plugin_datastore.polars_event_store import (
 
 SECTION_1 = SectionId("1")
 SECTION_2 = SectionId("2")
+BERLIN = ZoneInfo("Europe/Berlin")
 
 
 def create_event(
@@ -103,6 +106,22 @@ class TestPolarsEventDataset:
 
         assert list(actual) == [event]
 
+    def test_factory_merges_many_datasets(self) -> None:
+        first, second, third = (create_event(second) for second in (1, 2, 3))
+
+        actual = PolarsEventDatasetFactory().merge(
+            [
+                dataset(third, first),
+                PolarsEventDatasetFactory().empty(),
+                _ListDataset([second, first]),  # type: ignore[list-item]
+            ]
+        )
+
+        assert list(actual) == [first, second, third]
+
+    def test_factory_merges_nothing_to_empty_dataset(self) -> None:
+        assert PolarsEventDatasetFactory().merge([]).is_empty()
+
     def test_filter_by_time_is_inclusive(self) -> None:
         events = [create_event(second) for second in (1, 2, 3)]
 
@@ -173,6 +192,34 @@ class TestPolarsEventDataset:
         assert target.first_after(create_event(1).occurrence) == earlier
         assert target.last_before(create_event(3).occurrence) == later
 
+    def test_filter_compares_instants_across_time_zones(self) -> None:
+        event = create_event(1)
+        berlin = event.occurrence.astimezone(BERLIN)
+
+        target = dataset(event)
+
+        assert list(target.filter(start_date=berlin, end_date=berlin)) == [event]
+        assert target.first_after(berlin - timedelta(seconds=1)) == event
+        assert target.last_before(berlin + timedelta(seconds=1)) == event
+
+    def test_add_all_merges_datasets_of_different_time_zones(self) -> None:
+        utc = create_event(1)
+        berlin = _in_time_zone(create_event(2), BERLIN)
+
+        actual = dataset(utc).add_all(dataset(berlin))
+
+        assert list(actual) == [utc, berlin]
+
+    def test_naive_dates_are_taken_as_utc(self) -> None:
+        aware = create_event(1)
+        utc = create_event(2)
+        naive = _in_time_zone(utc, None)
+
+        actual = dataset(aware).add_all(dataset(naive))
+
+        assert list(actual) == [aware, utc]
+        assert actual.first_after(naive.occurrence - timedelta(seconds=1)) == utc
+
     def test_section_ids(self) -> None:
         events = dataset(
             create_event(1, section_id=SECTION_2),
@@ -186,6 +233,19 @@ class TestPolarsEventDataset:
         events = dataset(create_event(1), create_event(2, section_id=None))
 
         assert pickle.loads(pickle.dumps(events)) == events
+
+
+def _in_time_zone(event: Event, zone: ZoneInfo | timezone | None) -> Event:
+    def convert(value: datetime) -> datetime:
+        if zone is None:
+            return value.replace(tzinfo=None)
+        return value.astimezone(zone)
+
+    return replace(
+        event,
+        occurrence=convert(event.occurrence),
+        interpolated_occurrence=convert(event.interpolated_occurrence),
+    )
 
 
 class TestPolarsSectionIdSet:
