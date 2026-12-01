@@ -40,6 +40,7 @@ from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store imp
     PolarsTrackGeometryDataset,
 )
 from OTAnalytics.plugin_parser import ottrk_dataformat as ottrk
+from OTAnalytics.plugin_parser.convert_ottrk_to_feathers import METADATA_SUFFIX
 from OTAnalytics.plugin_parser.feathers_parser import FeatherContent, FeathersParser
 
 GEOREF_METADATA = GeoreferenceMetadata(
@@ -546,8 +547,72 @@ class TestFeathersParserParseFiles:
             video_name(index) for index in range(4)
         ]
 
+    def test_parse_files_converts_a_file_listed_twice_once(
+        self, tmp_path: Path
+    ) -> None:
+        """Workers reading the same uncached ottrk must not write one cache twice.
+
+        The conversion waits for a second one. It only comes if two workers
+        convert the same file at once.
+        """
+        given = setup_uncached_ottrk(tmp_path)
+        target = create_target()
+        both_converting = threading.Barrier(2, timeout=CONCURRENCY_PROBE_SECONDS)
+        conversions: list[Path] = []
+
+        def convert(ottrk_file: Path) -> None:
+            conversions.append(ottrk_file)
+            try:
+                both_converting.wait()
+            except threading.BrokenBarrierError:
+                pass
+            given.publish_cache()
+
+        with patch(
+            "OTAnalytics.plugin_parser.feathers_parser.convert_ottrk_to_feather",
+            side_effect=convert,
+        ):
+            parse_result = target.parse_files([given.ottrk_file, given.ottrk_file])
+
+        assert conversions == [given.ottrk_file]
+        assert len(parse_result.tracks) == 1
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            video_name(0),
+        ]
+
 
 BARRIER_TIMEOUT_SECONDS = 2
+CONCURRENCY_PROBE_SECONDS = 0.5
+
+
+@dataclass
+class GivenUncachedOttrk:
+    ottrk_file: Path
+    cached_files: tuple[Path, Path]
+    stash: Path
+
+    def publish_cache(self) -> None:
+        """Write the feather file and its metadata, as converting the ottrk does."""
+        for cached_file in self.cached_files:
+            cached_file.write_bytes((self.stash / cached_file.name).read_bytes())
+
+
+def setup_uncached_ottrk(tmp_dir: Path) -> GivenUncachedOttrk:
+    """An ottrk file whose feather cache is not written yet."""
+    stash = tmp_dir / "stash"
+    stash.mkdir()
+    given = setup_tracks_in_files(stash, tracks_per_file=[1])
+    feather_file = given.feather_files[0]
+    cached_files = (
+        tmp_dir / feather_file.name,
+        tmp_dir / f"{feather_file.stem}{METADATA_SUFFIX}",
+    )
+    return GivenUncachedOttrk(
+        ottrk_file=tmp_dir / f"{feather_file.stem}.ottrk",
+        cached_files=cached_files,
+        stash=stash,
+    )
 
 
 def video_name(index: int) -> str:
