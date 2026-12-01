@@ -30,6 +30,12 @@ DATE_FORMAT: str = "%Y-%m-%d %H:%M:%S.%f"
 FILE_NAME_PATTERN = r"(?P<hostname>[A-Za-z0-9]+)_.*\..*"
 
 
+class ImproperFormattedFilename(Exception):
+    """This exception indicates an improper formatted file name."""
+
+    pass
+
+
 @dataclass(frozen=True, kw_only=True)
 class Event(DataclassValidation):
     """A traffic event triggered by some traffic event holding all necessary
@@ -258,6 +264,13 @@ class EventDatasetFactory(ABC):
     def from_events(self, events: Iterable[Event]) -> EventDataset:
         raise NotImplementedError
 
+    def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
+        """Return the union of all datasets without duplicates."""
+        merged = self.empty()
+        for dataset in datasets:
+            merged = merged.add_all(dataset)
+        return merged
+
 
 @dataclass
 class EventRepositoryEvent:
@@ -334,12 +347,19 @@ class EventRepository:
         """Remove the events of the given sections."""
         if not self._intersected_sections:
             return
+        if not sections:
+            self._notify_nothing_removed()
+            return
         removed = self._events.filter(sections=sections)
         self._events = self._events.remove(sections=sections)
         self._intersected_sections.difference_update(sections)
         self._subject.notify(
             EventRepositoryEvent(self._event_dataset_factory.empty(), removed)
         )
+
+    def _notify_nothing_removed(self) -> None:
+        empty = self._event_dataset_factory.empty
+        self._subject.notify(EventRepositoryEvent(empty(), empty()))
 
     def is_empty(self) -> bool:
         """Whether no section is intersected."""
@@ -384,6 +404,9 @@ class EventRepository:
     def remove_events_by_road_user_ids(self, road_user_ids: Iterable[TrackId]) -> None:
         """Remove the events of the given road users and notify observers."""
         ids = [road_user_id.id for road_user_id in road_user_ids]
+        if not ids:
+            self._notify_nothing_removed()
+            return
         removed = self._events.filter(road_user_ids=ids)
         self._events = self._events.remove(road_user_ids=ids)
         self._subject.notify(

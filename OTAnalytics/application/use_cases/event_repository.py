@@ -23,7 +23,8 @@ class AddEvents:
     ) -> None:
         if sections is None:
             sections = []
-        if not events.is_empty():
+        # Sections without any events were still intersected and must be recorded.
+        if not events.is_empty() or sections:
             self._event_repository.add_all(events, sections)
 
 
