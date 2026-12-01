@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Iterable
 
 import pytest
 from pytest_benchmark.fixture import BenchmarkFixture
@@ -78,6 +78,7 @@ from OTAnalytics.plugin_intersect_parallelization.multiprocessing import (
 )
 from OTAnalytics.plugin_parser.feathers_parser import FeathersParser
 from OTAnalytics.plugin_parser.otvision_parser import OtFlowParser
+from tests.benchmark import otcamera19
 from tests.utils.builders.run_configuration import create_run_config
 
 EXCLUDE_FILTER = [
@@ -280,26 +281,22 @@ def retrieve_cutting_sections(sections: Iterable[Section]) -> list[Section]:
 
 @pytest.fixture(scope="module")
 def track_file_15min(test_data_dir: Path) -> Path:
-    return Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-00-00.ottrk")
+    (track_file,) = otcamera19.track_files(
+        test_data_dir, otcamera19.file_count(timedelta(minutes=15))
+    )
+    return track_file
 
 
 @pytest.fixture(scope="module")
 def track_files_2hours(test_data_dir: Path) -> list[Path]:
-    return [
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-00-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-15-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-30-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-45-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_09-00-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_09-15-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_09-30-00.ottrk"),
-        Path(test_data_dir / "OTCamera19_FR20_2023-05-24_09-45-00.ottrk"),
-    ]
+    return otcamera19.track_files(
+        test_data_dir, otcamera19.file_count(timedelta(hours=2))
+    )
 
 
 @pytest.fixture(scope="module")
 def otflow_file(test_data_dir: Path) -> Path:
-    return test_data_dir / Path("OTCamera19_FR20_2023-05-24.otflow")
+    return otcamera19.otflow_file(test_data_dir)
 
 
 @pytest.fixture

@@ -1,13 +1,17 @@
 """Benchmarks of the track plot backends on 100,000 detections of real data.
 
 Uses the same data and benchmark setup as test_benchmark_otanalytics.py. For each
-backend and plotter, three steps are measured separately:
+backend and plotter, two steps are measured separately:
 
 - render: plotting the track layer into a TrackImage of the full video frame size
 - encode: composing the layer with the video frame and encoding it as JPEG data URL,
-  like LayeredPlotter and the CanvasForm of the web UI do
-- transfer: size of the encoded image sent to the browser, stored in extra_info
-  together with the transfer time it takes on a 100 Mbit/s connection
+  like LayeredPlotter and the CanvasForm of the web UI do. Only this encoding is
+  timed. The size of the encoded image sent to the browser is stored in extra_info
+  together with an estimate of its transfer time on a simulated connection
+  (CONNECTION_BITS_PER_SECOND), which is computed, not measured.
+
+The legend is disabled for every plotter, so that all backends render the same
+output.
 
 Additionally, rendering the highlighting track layers is measured with all sections
 and flows of the otflow file selected, including the filtering of their data:
@@ -27,11 +31,10 @@ plots one of the track or start and end point layers. Thereby, the time includes
 invalidating the layer caches, filtering the data and rendering the layer.
 """
 
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable, Iterator
 from functools import cached_property
 from itertools import cycle
 from pathlib import Path
-from typing import Callable, Iterator
 
 import cv2
 import pytest
@@ -88,14 +91,18 @@ from OTAnalytics.plugin_ui.visualization.visualization import (
     NOT_INTERSECTING_SECTIONS,
     TracksNotAssignedToSelection,
 )
+from tests.benchmark import otcamera19
 from tests.utils.builders.run_configuration import create_run_config
 
 NUMBER_OF_DETECTIONS = 100_000
 BITS_PER_BYTE = 8
-CONNECTION_BITS_PER_SECOND = 100_000_000
+BITS_PER_MEGABIT = 1_000_000
+CONNECTION_BITS_PER_SECOND = 100 * BITS_PER_MEGABIT
+TRANSFER_SECONDS_KEY = (
+    f"estimated_transfer_seconds_at_{CONNECTION_BITS_PER_SECOND // BITS_PER_MEGABIT}"
+    "_mbit"
+)
 MARKER_TRACK_POINT = "o"
-VIDEO_START = datetime(2023, 5, 24, 8, 0, 0, tzinfo=timezone.utc)
-VIDEO_DURATION = timedelta(minutes=15)
 SHOW_TRACKS = "Show tracks"
 SHOW_START_END_POINTS = "Show start and end points"
 DATE_FILTERED_LAYERS = [
@@ -116,7 +123,7 @@ PlotterBuilder = Callable[
 
 PLOTTERS: dict[str, PlotterBuilder] = {
     "lines": lambda factory, data, palette: factory.create_track_geometry_plotter(
-        data, palette, alpha=ALPHA_ALL_TRACKS_PLOTTER, enable_legend=True
+        data, palette, alpha=ALPHA_ALL_TRACKS_PLOTTER, enable_legend=False
     ),
     "start_end_points": lambda factory, data, palette: (
         factory.create_track_start_end_point_plotter(
@@ -240,11 +247,11 @@ class BackendApplicationStarter(OtAnalyticsCliApplicationStarter):
 
 
 def _date_filter_windows() -> Iterator[DateRange]:
-    window_count = int(VIDEO_DURATION / DEFAULT_DURATION)
+    window_count = int(otcamera19.VIDEO_DURATION / DEFAULT_DURATION)
     return cycle(
         DateRange(
-            start_date=VIDEO_START + index * DEFAULT_DURATION,
-            end_date=VIDEO_START + (index + 1) * DEFAULT_DURATION,
+            start_date=otcamera19.VIDEO_START + index * DEFAULT_DURATION,
+            end_date=otcamera19.VIDEO_START + (index + 1) * DEFAULT_DURATION,
         )
         for index in range(window_count)
     )
@@ -282,17 +289,20 @@ class StaticDataProvider(PolarsDataFrameProvider):
 
 @pytest.fixture(scope="module")
 def track_file_15min(test_data_dir: Path) -> Path:
-    return Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-00-00.ottrk")
+    (track_file,) = otcamera19.track_files(
+        test_data_dir, otcamera19.file_count(otcamera19.VIDEO_DURATION)
+    )
+    return track_file
 
 
 @pytest.fixture(scope="module")
 def video_file_15min(test_data_dir: Path) -> Path:
-    return Path(test_data_dir / "OTCamera19_FR20_2023-05-24_08-00-00.mp4")
+    return otcamera19.video_file(test_data_dir)
 
 
 @pytest.fixture(scope="module")
 def otflow_file(test_data_dir: Path) -> Path:
-    return Path(test_data_dir / "OTCamera19_FR20_2023-05-24.otflow")
+    return otcamera19.otflow_file(test_data_dir)
 
 
 @pytest.fixture(scope="module")
@@ -309,7 +319,9 @@ def application(
 @pytest.fixture(scope="module")
 def detections_100k(application: OtAnalyticsCliApplicationStarter) -> DataFrame:
     provider = PolarsTrackProvider(
-        application.track_repository, None, NoProgressbarBuilder()  # type: ignore # noqa
+        application.track_repository,
+        None,  # type: ignore[arg-type]
+        NoProgressbarBuilder(),
     )
     return provider.get_data().head(NUMBER_OF_DETECTIONS)
 
@@ -483,7 +495,7 @@ class TestBenchmarkTrackPlotting:
         assert image is not None
         assert image.as_image().convert("RGBA").getchannel("A").getbbox() is not None
 
-    def test_encode_and_transfer(
+    def test_encode_jpeg_data_url(
         self,
         benchmark: BenchmarkFixture,
         track_plotter: TrackPlotter,
@@ -501,6 +513,6 @@ class TestBenchmarkTrackPlotting:
 
         payload_bytes = len(payload.encode())
         benchmark.extra_info["payload_bytes"] = payload_bytes
-        benchmark.extra_info["transfer_seconds_at_100_mbit"] = (
+        benchmark.extra_info[TRANSFER_SECONDS_KEY] = (
             payload_bytes * BITS_PER_BYTE / CONNECTION_BITS_PER_SECOND
         )
