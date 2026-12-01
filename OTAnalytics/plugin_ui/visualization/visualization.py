@@ -172,13 +172,11 @@ def create_track_geometry_plotter(
     polars_data_provider: PolarsDataFrameProvider,
     color_palette_provider: ColorPaletteProvider,
     alpha: float,
-    enable_legend: bool,
 ) -> MatplotlibPlotterImplementation:
     return TrackGeometryPlotter(
         polars_data_provider,
         color_palette_provider,
         alpha=alpha,
-        enable_legend=enable_legend,
     )
 
 
@@ -195,8 +193,6 @@ class VisualizationBuilder:
         track_image_factory: TrackImageFactory,
         track_id_set_factory: TrackIdSetFactory,
         orthophoto_image: OrthophotoImageProvider,
-        enable_single_legend: bool = True,
-        enable_multi_legend: bool = False,
         track_plotter_factory: Optional[TrackPlotterFactory] = None,
     ) -> None:
         self._datastore = datastore
@@ -211,8 +207,6 @@ class VisualizationBuilder:
             track_plotter_factory
             or MatplotlibTrackPlotterFactory(track_image_factory, track_view_state)
         )
-        self._enable_single_legend = enable_single_legend
-        self._enable_multi_legend = enable_multi_legend
         self._track_repository = datastore._track_repository
         self._section_repository = datastore._section_repository
         self._flow_repository = datastore._flow_repository
@@ -391,7 +385,6 @@ class VisualizationBuilder:
             self._get_data_provider_all_filters_with_offset(),
             self._color_palette_provider,
             alpha=ALPHA_ALL_TRACKS_PLOTTER,
-            enable_legend=self._enable_single_legend,
         )
         all_tracks_plotter = self._wrap_plotter_with_cache(track_geometry_plotter)
         return all_tracks_plotter
@@ -402,7 +395,6 @@ class VisualizationBuilder:
             self._get_data_provider_all_filters_with_offset(),
             self._color_palette_provider,
             alpha=ALPHA_ALL_TRACKS_PLOTTER,
-            enable_legend=self._enable_single_legend,
         )
 
     def _create_highlight_tracks_intersecting_sections_plotter(self) -> Plotter:
@@ -411,7 +403,6 @@ class VisualizationBuilder:
                 self._get_tracks_intersecting_sections_filter(),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -422,7 +413,6 @@ class VisualizationBuilder:
                 self._get_tracks_not_intersecting_selected_sections_filter(),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_NOT_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -437,7 +427,6 @@ class VisualizationBuilder:
                 ),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -456,7 +445,6 @@ class VisualizationBuilder:
                 section_filter,
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_NOT_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -466,13 +454,11 @@ class VisualizationBuilder:
         polars_data_provider_factory: Callable[[FlowId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[FlowId], Plotter]:
         return lambda flow: self._create_track_start_end_point_plotter(
             polars_data_provider_factory(flow),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_highlight_start_end_point_assigned_to_flow(
@@ -505,7 +491,6 @@ class VisualizationBuilder:
                 ),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             flow_state,
         )
@@ -525,7 +510,6 @@ class VisualizationBuilder:
                 flows_filter,
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_NOT_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             [],
         )
@@ -544,7 +528,6 @@ class VisualizationBuilder:
             ),
             self._color_palette_provider,
             alpha=ALPHA_HIGHLIGHT_START_END_POINTS,
-            enable_legend=self._enable_multi_legend,
         )
         start_end_point_plotter = self._wrap_plotter_with_cache(
             track_start_end_point_plotter
@@ -557,7 +540,6 @@ class VisualizationBuilder:
             self._get_data_provider_class_filter_with_offset(),
             self._color_palette_provider,
             alpha=ALPHA_HIGHLIGHT_START_END_POINTS,
-            enable_legend=self._enable_multi_legend,
         )
 
     def _create_highlight_tracks_assigned_to_flows_plotter(
@@ -571,7 +553,6 @@ class VisualizationBuilder:
                 ),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             flow_state,
         )
@@ -591,7 +572,6 @@ class VisualizationBuilder:
                 flows_filter,
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_NOT_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             [],
         )
@@ -742,10 +722,9 @@ class VisualizationBuilder:
         polars_data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Plotter:
         track_plotter = self._track_plotter_factory.create_track_geometry_plotter(
-            polars_data_provider, color_palette_provider, alpha, enable_legend
+            polars_data_provider, color_palette_provider, alpha
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
 
@@ -769,14 +748,12 @@ class VisualizationBuilder:
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Plotter:
         track_plotter = (
             self._track_plotter_factory.create_track_start_end_point_plotter(
                 data_provider,
                 color_palette_provider,
                 alpha=alpha,
-                enable_legend=enable_legend,
             )
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
@@ -799,13 +776,11 @@ class VisualizationBuilder:
         polars_data_provider_factory: Callable[[SectionId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[SectionId], Plotter]:
         return lambda section: self._create_track_geometry_plotter(
             polars_data_provider_factory(section),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_cached_section_layer_plotter(
@@ -850,13 +825,11 @@ class VisualizationBuilder:
         polars_data_provider_factory: Callable[[SectionId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[SectionId], Plotter]:
         return lambda section: self._create_track_start_end_point_plotter(
             polars_data_provider_factory(section),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_start_end_point_tracks_not_intersecting_sections_plotter(
@@ -865,7 +838,6 @@ class VisualizationBuilder:
         polars_track_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Plotter:
         return self._create_track_start_end_point_plotter(
             self._create_track_start_end_point_data_provider(
@@ -873,7 +845,6 @@ class VisualizationBuilder:
             ),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_tracks_start_end_point_not_intersecting_given_sections_filter(
@@ -919,13 +890,11 @@ class VisualizationBuilder:
         polars_data_provider_factory: Callable[[FlowId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[FlowId], Plotter]:
         return lambda flow: self._create_track_geometry_plotter(
             polars_data_provider_factory(flow),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_highlight_tracks_assigned_to_flow(

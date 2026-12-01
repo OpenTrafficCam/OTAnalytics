@@ -566,18 +566,16 @@ def plot_track_lines(
 
 
 class TrackGeometryPlotter(MatplotlibPlotterImplementation):
-    """Plot geometry of tracks, optionally with a classification legend."""
+    """Plot geometry of tracks."""
 
     def __init__(
         self,
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
-        enable_legend: bool = False,
         alpha: float = 0.5,
     ) -> None:
         self._data_provider = data_provider
         self._color_palette_provider = color_palette_provider
-        self._enable_legend = enable_legend
         self._alpha = alpha
 
     def plot(self, axes: Axes) -> None:
@@ -596,9 +594,6 @@ class TrackGeometryPlotter(MatplotlibPlotterImplementation):
         plot_track_lines(
             track_df, axes, self._color_palette_provider.get(), self._alpha
         )
-        if self._enable_legend:
-            legend = axes.legend(loc="upper right")
-            legend.set_alpha(1)
 
 
 def scatter(data: DataFrame, axes: Axes, marker: str) -> None:
@@ -618,12 +613,10 @@ class TrackStartEndPointPlotter(MatplotlibPlotterImplementation):
         self,
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
-        enable_legend: bool,
         alpha: float = 0.5,
     ) -> None:
         self._data_provider = data_provider
         self._color_palette_provider = color_palette_provider
-        self._enable_legend = enable_legend
         self._alpha = alpha
 
     def plot(self, axes: Axes) -> None:
@@ -950,7 +943,6 @@ class TrackPlotterFactory(ABC):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         """Plotter drawing each track as a line, like `TrackGeometryPlotter`."""
         raise NotImplementedError
@@ -961,7 +953,6 @@ class TrackPlotterFactory(ABC):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         """Plotter drawing start and end of each track, like
         `TrackStartEndPointPlotter`."""
@@ -1008,14 +999,12 @@ class MatplotlibTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._wrap(
             TrackGeometryPlotter(
                 data_provider,
                 color_palette_provider,
                 alpha=alpha,
-                enable_legend=enable_legend,
             )
         )
 
@@ -1024,13 +1013,11 @@ class MatplotlibTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._wrap(
             TrackStartEndPointPlotter(
                 data_provider,
                 color_palette_provider,
-                enable_legend=enable_legend,
                 alpha=alpha,
             )
         )

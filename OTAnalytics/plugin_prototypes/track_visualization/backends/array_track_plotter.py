@@ -68,9 +68,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
 
     Sizes given in points, as used by matplotlib, are converted into pixels with the
     resolution of the matplotlib plotters, so that all backends look alike.
-
-    The plotters never draw a legend: the ui shows it outside of the image.
-    `enable_legend` is therefore ignored.
     """
 
     def __init__(
@@ -84,7 +81,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._create(
             data_provider,
@@ -100,7 +96,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._create(
             data_provider,

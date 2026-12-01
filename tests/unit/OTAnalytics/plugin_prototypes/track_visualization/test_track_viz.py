@@ -480,9 +480,7 @@ class TestStartEndPointPlotter:
         color_palette_provider = Mock(spec=ColorPaletteProvider)
         color_palette_provider.get.return_value = {"Class 1": "green", "Class 2": "red"}
 
-        plotter = TrackStartEndPointPlotter(
-            data_provider, color_palette_provider, enable_legend=False
-        )
+        plotter = TrackStartEndPointPlotter(data_provider, color_palette_provider)
 
         plotter.plot(axes)
         assert mock_plot_dataframe.call_count == call_count
@@ -690,7 +688,7 @@ class TestTrackStartEndPointPlotterPlotDataframe:
         color_palette_provider.get.return_value = {CAR: CAR_COLOR}
         axes = Mock()
         plotter = TrackStartEndPointPlotter(
-            create_data_provider(data), color_palette_provider, enable_legend=False
+            create_data_provider(data), color_palette_provider
         )
 
         plotter.plot(axes)
@@ -738,7 +736,6 @@ class TestTrackGeometryPlotterPlotDataframe:
         plotter = TrackGeometryPlotter(
             create_data_provider(create_tracks_dataframe()),
             color_palette_provider,
-            enable_legend=True,
         )
 
         plotter.plot(axes)
@@ -747,20 +744,6 @@ class TestTrackGeometryPlotterPlotDataframe:
             call.args[0].get_label() for call in axes.add_collection.call_args_list
         ]
         assert labels == [CAR, BICYCLE]
-        axes.legend.assert_called_once_with(loc="upper right")
-
-    def test_plot_without_legend_by_default(self) -> None:
-        color_palette_provider = Mock(spec=ColorPaletteProvider)
-        color_palette_provider.get.return_value = {"car": "green", "bicycle": "red"}
-        axes = Mock()
-        plotter = TrackGeometryPlotter(
-            create_data_provider(create_tracks_dataframe()), color_palette_provider
-        )
-
-        plotter.plot(axes)
-
-        assert axes.add_collection.call_count == 2
-        axes.legend.assert_not_called()
 
 
 class TestPolarsTracksOffsetProvider:
@@ -826,7 +809,7 @@ class TestMatplotlibTrackPlotterFactory:
         palette = Mock(spec=ColorPaletteProvider)
 
         geometry = factory.create_track_geometry_plotter(
-            data_provider, palette, alpha=self.ALPHA, enable_legend=True
+            data_provider, palette, alpha=self.ALPHA
         )
         boxes = factory.create_track_bounding_box_plotter(
             data_provider, palette, alpha=self.ALPHA, linewidth=self.LINEWIDTH
