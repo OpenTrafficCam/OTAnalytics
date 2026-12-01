@@ -1,15 +1,19 @@
 """Summarize the measurements of several runs as Markdown tables."""
 
 import math
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from typing import Iterable, Optional
 
 from tests.benchmark.detailed.analysis import ACTIONS, BACKENDS, MATPLOTLIB, Measurement
 
 Summary = dict[tuple[str, int], dict[str, "Stats"]]
+Workloads = dict[int, dict[str, set[int]]]
+"""Plotted detections per number of track files and backend, over all rounds."""
 
 """Overall times compared to the baseline backend in the speedup table."""
 SPEEDUP_METRICS = ("load", "first plot", "load and first plot", "cached re-display")
+DIFFERENT_WORKLOADS = "≠"
+"""Speedup cell of runs that processed different numbers of detections."""
 ACTION_VISIBLE = "click to visible"
 ACTION_DETAILS = (
     "click to server",
@@ -127,8 +131,16 @@ def _actions(summary: Summary) -> list[str]:
     ]
 
 
-def speedup_table(summary: Summary, baseline: str = MATPLOTLIB) -> str:
-    """Speedup of every backend compared to the baseline backend, mean by mean."""
+def speedup_table(
+    summary: Summary,
+    baseline: str = MATPLOTLIB,
+    different_workloads: Collection[int] = (),
+) -> str:
+    """Speedup of every backend compared to the baseline backend, mean by mean.
+
+    Numbers of track files in `different_workloads` get no speedup, because their
+    runs processed different numbers of detections.
+    """
     files = _files(summary)
     lines = [_header(["backend", "time"], files)]
     for backend in _backends(summary):
@@ -140,27 +152,38 @@ def speedup_table(summary: Summary, baseline: str = MATPLOTLIB) -> str:
         ]
         for metric in metrics:
             cells = [
-                _speedup(summary, baseline, backend, count, metric) for count in files
+                (
+                    DIFFERENT_WORKLOADS
+                    if count in different_workloads
+                    else _speedup(summary, baseline, backend, count, metric)
+                )
+                for count in files
             ]
             lines.append(_row([backend, metric, *cells]))
     return "\n".join(lines)
 
 
-def render_report(
-    measurements: Iterable[Measurement], detections: Optional[dict[int, int]] = None
-) -> str:
+def render_report(measurements: Iterable[Measurement]) -> str:
     """Report with the overall times, the processing steps and the speedups."""
     measurements = list(measurements)
     summary = summarize(measurements)
-    detections = detections or _detections(measurements)
+    workloads = _workloads(measurements)
+    different = different_workloads(workloads)
     parts = ["# Detailed benchmark: loading and plotting all tracks", ""]
-    if detections:
+    if workloads:
         parts += [
             "Plotted detections: "
             + ", ".join(
-                f"{_files_label(count)} = {detections[count]:,}"
-                for count in sorted(detections)
+                f"{_files_label(count)} = {_detections_label(workloads[count])}"
+                for count in sorted(workloads)
             ),
+            "",
+        ]
+    if different:
+        labels = ", ".join(_files_label(count) for count in sorted(different))
+        parts += [
+            f"**Warning:** the runs with {labels} processed different numbers of "
+            f"detections. Their speedups are left out ({DIFFERENT_WORKLOADS}).",
             "",
         ]
     parts += [
@@ -191,18 +214,39 @@ def render_report(
         parts += [
             f"## Speedup compared to {MATPLOTLIB}",
             "",
-            speedup_table(summary, MATPLOTLIB),
+            speedup_table(summary, MATPLOTLIB, different),
             "",
         ]
     return "\n".join(parts)
 
 
-def _detections(measurements: list[Measurement]) -> dict[int, int]:
+def _workloads(measurements: list[Measurement]) -> Workloads:
+    workloads: Workloads = {}
+    for measurement in measurements:
+        if measurement.detections is not None:
+            workloads.setdefault(measurement.files, {}).setdefault(
+                measurement.backend, set()
+            ).add(measurement.detections)
+    return workloads
+
+
+def different_workloads(workloads: Workloads) -> set[int]:
+    """Numbers of track files whose runs plotted different numbers of detections."""
     return {
-        measurement.files: measurement.detections
-        for measurement in measurements
-        if measurement.detections is not None
+        files
+        for files, by_backend in workloads.items()
+        if len(set().union(*by_backend.values())) > 1
     }
+
+
+def _detections_label(by_backend: dict[str, set[int]]) -> str:
+    counts = set().union(*by_backend.values())
+    if len(counts) == 1:
+        return f"{next(iter(counts)):,}"
+    return ", ".join(
+        f"{backend} " + "/".join(f"{count:,}" for count in sorted(by_backend[backend]))
+        for backend in _ordered_backends(by_backend)
+    )
 
 
 def _files(summary: Summary) -> list[int]:
@@ -210,7 +254,11 @@ def _files(summary: Summary) -> list[int]:
 
 
 def _backends(summary: Summary) -> list[str]:
-    present = {backend for backend, _ in summary}
+    return _ordered_backends({backend for backend, _ in summary})
+
+
+def _ordered_backends(backends: Iterable[str]) -> list[str]:
+    present = set(backends)
     known = [backend for backend in BACKENDS if backend in present]
     return known + sorted(present - set(known))
 
