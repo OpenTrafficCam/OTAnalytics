@@ -28,6 +28,7 @@ from typing import Any, Optional
 import requests
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator, Page, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from OTAnalytics.application.resources.resource_manager import (
     AddTracksKeys,
@@ -165,8 +166,6 @@ steps that are not timed."""
 TAB_SWITCH_SETTLE_MS = 200
 """Time for the file picker dialog to list its start directory."""
 PICKER_OPEN_SETTLE_MS = 500
-"""Time for the file picker to list a directory after double-clicking it."""
-DIRECTORY_OPEN_SETTLE_MS = 300
 """Time for the sections or flows table to render after switching to its tab."""
 TABLE_TAB_SETTLE_MS = 500
 """Time between clicks on rows, so that each click is processed separately."""
@@ -174,7 +173,12 @@ ROW_CLICK_SETTLE_MS = 100
 """Time for the file picker grid to show its first rows."""
 GRID_READY_TIMEOUT_MS = 10_000
 ROW_CLICK_TIMEOUT_MS = 2_000
+"""Attempts at a row of the file picker grid, which re-renders its rows while
+scrolling or after opening a directory, so that a row can vanish or a click can
+get lost."""
 ROW_SELECT_ATTEMPTS = 5
+DIRECTORY_OPEN_ATTEMPTS = 3
+SELECTED_ROW_CLASS = "ag-row-selected"
 """Scroll steps through the grid before giving up, enough for a few thousand
 rows."""
 GRID_SCROLL_STEPS = 200
@@ -668,31 +672,77 @@ def _select_in_picker(page: Page, files: list[Path]) -> None:
         _select_row(page, file.name)
 
 
-def _open_directory(page: Page, name: str, content: str) -> None:
-    """Open a directory of the file picker, again if the double click got lost."""
-    for _ in range(3):
-        _find_row(page, name).dblclick()
-        page.wait_for_timeout(DIRECTORY_OPEN_SETTLE_MS)
-        try:
-            _find_row(page, content)
+"""Errors of a transient grid state: a row not (yet) shown or replaced while
+clicking it. Other errors are not retried."""
+GRID_RETRY_ERRORS = (ScenarioError, PlaywrightTimeoutError)
+
+
+def retry_on_grid(
+    attempt: Callable[[], None],
+    attempts: int,
+    failure: str,
+    succeeded: Callable[[], bool] = lambda: False,
+) -> None:
+    """Run an attempt on the file picker grid, again after a transient error.
+
+    Each attempt looks for its row again, as the grid re-renders its rows. Before
+    retrying, `succeeded` checks whether an earlier attempt took effect late, so
+    that it is not done twice.
+    """
+    for number in range(attempts):
+        if number > 0 and succeeded():
             return
-        except ScenarioError:
-            pass
-    raise ScenarioError(f"Could not open {name} in the file picker")
+        try:
+            attempt()
+            return
+        except GRID_RETRY_ERRORS:
+            continue
+    if not succeeded():
+        raise ScenarioError(failure)
+
+
+def _open_directory(page: Page, name: str, content: str) -> None:
+    """Open a directory of the file picker and wait until it lists `content`."""
+
+    def open_directory() -> None:
+        _find_row(page, name).dblclick(timeout=ROW_CLICK_TIMEOUT_MS)
+        # Scrolling through the grid waits for the new directory to be listed.
+        _find_row(page, content)
+
+    retry_on_grid(
+        open_directory,
+        DIRECTORY_OPEN_ATTEMPTS,
+        f"Could not open {name} in the file picker",
+        succeeded=lambda: _shows_row(page, content),
+    )
 
 
 def _select_row(page: Page, name: str) -> None:
-    for _ in range(ROW_SELECT_ATTEMPTS):
-        try:
-            _find_row(page, name).click(
-                modifiers=["ControlOrMeta"], timeout=ROW_CLICK_TIMEOUT_MS
-            )
-            page.wait_for_timeout(ROW_CLICK_SETTLE_MS)
-            return
-        except Exception:
-            # The grid re-renders rows while scrolling, look for the row again.
-            page.wait_for_timeout(ROW_CLICK_SETTLE_MS)
-    raise ScenarioError(f"Could not select {name} in the file picker")
+    """Add a file to the selection of the file picker."""
+
+    def select() -> None:
+        row = _find_row(page, name)
+        # A click with the modifier toggles the selection, so a row selected by
+        # an earlier, late click is not clicked again.
+        if not _is_selected(row):
+            row.click(modifiers=["ControlOrMeta"], timeout=ROW_CLICK_TIMEOUT_MS)
+        page.wait_for_timeout(ROW_CLICK_SETTLE_MS)
+
+    retry_on_grid(
+        select, ROW_SELECT_ATTEMPTS, f"Could not select {name} in the file picker"
+    )
+
+
+def _is_selected(row: Locator) -> bool:
+    return SELECTED_ROW_CLASS in (row.get_attribute("class") or "").split()
+
+
+def _shows_row(page: Page, name: str) -> bool:
+    try:
+        _find_row(page, name)
+        return True
+    except GRID_RETRY_ERRORS:
+        return False
 
 
 def _find_row(page: Page, name: str) -> Locator:

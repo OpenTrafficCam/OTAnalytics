@@ -3,8 +3,16 @@
 import json
 from pathlib import Path
 
+import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
 from tests.benchmark.detailed.analysis import LAYER_ACTIONS
-from tests.benchmark.detailed.scenario import LAYER_OF_ACTION, span_started_since
+from tests.benchmark.detailed.scenario import (
+    LAYER_OF_ACTION,
+    ScenarioError,
+    retry_on_grid,
+    span_started_since,
+)
 
 CLICK = 20.0
 
@@ -46,3 +54,53 @@ class TestSpanStartedSince:
 
 def test_scenario_shows_a_layer_for_every_layer_action() -> None:
     assert set(LAYER_OF_ACTION) == set(LAYER_ACTIONS)
+
+
+class Attempts:
+    """Attempt failing with the given errors first, then succeeding."""
+
+    def __init__(self, *errors: Exception) -> None:
+        self._errors = list(errors)
+        self.count = 0
+
+    def __call__(self) -> None:
+        self.count += 1
+        if self._errors:
+            raise self._errors.pop(0)
+
+
+class TestRetryOnGrid:
+    def test_retries_a_playwright_timeout(self) -> None:
+        attempt = Attempts(PlaywrightTimeoutError("dblclick timed out"))
+
+        retry_on_grid(attempt, attempts=3, failure="open")
+
+        assert attempt.count == 2
+
+    def test_retries_a_missing_row(self) -> None:
+        attempt = Attempts(ScenarioError("row not found"))
+
+        retry_on_grid(attempt, attempts=3, failure="open")
+
+        assert attempt.count == 2
+
+    def test_gives_up_after_the_attempts(self) -> None:
+        attempt = Attempts(*(ScenarioError("row not found") for _ in range(3)))
+
+        with pytest.raises(ScenarioError, match="open"):
+            retry_on_grid(attempt, attempts=3, failure="open")
+
+        assert attempt.count == 3
+
+    def test_does_not_retry_after_a_late_success(self) -> None:
+        attempt = Attempts(PlaywrightTimeoutError("dblclick timed out"))
+
+        retry_on_grid(attempt, attempts=3, failure="open", succeeded=lambda: True)
+
+        assert attempt.count == 1
+
+    def test_other_errors_are_not_retried(self) -> None:
+        attempt = Attempts(ValueError("bug"))
+
+        with pytest.raises(ValueError):
+            retry_on_grid(attempt, attempts=3, failure="open")
