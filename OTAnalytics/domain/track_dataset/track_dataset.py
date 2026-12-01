@@ -154,6 +154,35 @@ class IncompatibleGeoreferenceMetadataError(Exception):
     """Raised when merging datasets with incompatible georeference metadata."""
 
 
+def common_georeference_metadata(
+    metadata: Sequence[GeoreferenceMetadata | None],
+) -> GeoreferenceMetadata | None:
+    """Georeference metadata shared by all tracks to be merged.
+
+    Tracks are only merged if all of them carry the same georeference metadata,
+    or none of them carries any.
+
+    Args:
+        metadata (Sequence[GeoreferenceMetadata | None]): the georeference
+            metadata of each part to merge, at least one.
+
+    Returns:
+        GeoreferenceMetadata | None: the metadata all parts share.
+
+    Raises:
+        IncompatibleGeoreferenceMetadataError: If the parts carry different
+            georeference metadata, or only some of them carry any.
+    """
+    expected = metadata[0]
+    for actual in metadata[1:]:
+        if actual != expected:
+            raise IncompatibleGeoreferenceMetadataError(
+                "Cannot merge tracks with different georeference metadata: "
+                f"expected {expected!r}, got {actual!r}"
+            )
+    return expected
+
+
 class TrackDataset(ABC):
     @property
     def georeference_metadata(self) -> GeoreferenceMetadata | None:

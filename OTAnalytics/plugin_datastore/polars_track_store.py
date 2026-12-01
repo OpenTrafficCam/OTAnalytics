@@ -50,6 +50,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackDoesNotExistError,
     TrackIdSet,
     TrackSegmentDataset,
+    common_georeference_metadata,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
@@ -494,15 +495,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             raise ValueError("No datasets to merge")
 
         first_dataset = datasets[0]
-        other_datasets = datasets[1:]
-
-        expected_metadata = first_dataset.georeference_metadata
-        for ds in other_datasets:
-            if ds.georeference_metadata != expected_metadata:
-                raise IncompatibleGeoreferenceMetadataError(
-                    "Cannot merge datasets with different georeference metadata: "
-                    f"expected {expected_metadata!r}, got {ds.georeference_metadata!r}"
-                )
+        expected_metadata = common_georeference_metadata(
+            [ds.georeference_metadata for ds in datasets]
+        )
 
         factory = first_dataset.track_geometry_factory
         calculator = first_dataset.calculator
