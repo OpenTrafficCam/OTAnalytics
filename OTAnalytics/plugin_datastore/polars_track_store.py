@@ -295,14 +295,20 @@ def concat_track_dataframes(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
     """Concatenate the detections of several DataFrames into one.
 
     Keeps only the track columns, in a common order. The geo columns are kept if
-    any DataFrame has them, and filled with nulls where they are missing.
+    any DataFrame has them, and filled with nulls where they are missing. Empty
+    DataFrames are skipped: they may lack columns, e.g. the file of a quiet
+    recording.
 
     Args:
-        frames (Sequence[pl.DataFrame]): detections, at least one DataFrame.
+        frames (Sequence[pl.DataFrame]): detections.
 
     Returns:
-        pl.DataFrame: the detections of all DataFrames, without row ids.
+        pl.DataFrame: the detections of all DataFrames, without row ids. An empty
+            DataFrame with the track columns if no DataFrame holds detections.
     """
+    frames = [frame for frame in frames if not frame.is_empty()]
+    if not frames:
+        return drop_row_id(create_empty_dataframe())
     any_has_geo = any(
         all(column in frame.columns for column in GEO_COLUMNS) for frame in frames
     )
