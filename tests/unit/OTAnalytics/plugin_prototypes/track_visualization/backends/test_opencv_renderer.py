@@ -36,6 +36,8 @@ LABELS = ("red", "green", "blue")
 WIDTH = 100
 MOSTLY_COVERED = 200
 HEIGHT = 80
+MAX_ALPHA = 255
+HALF_BLUE_CATEGORY = 2
 
 
 def markers(
@@ -87,6 +89,11 @@ def render(scene: Scene, viewport: Viewport | None = None) -> ndarray:
 
 def covered(image: ndarray) -> ndarray:
     return image[..., 3] > 0
+
+
+def over(alpha: int, times: int) -> int:
+    """Alpha of the given number of marks of one alpha composed with source-over."""
+    return round(MAX_ALPHA * (1 - (1 - alpha / MAX_ALPHA) ** times))
 
 
 def assert_anti_aliased(pixel: ndarray, color: list[int]) -> None:
@@ -233,6 +240,63 @@ class TestOpenCvRenderer:
         image = render(markers([[10, 10]], [2]))
 
         assert image[10, 10].tolist() == HALF_BLUE
+
+    @pytest.mark.parametrize("symbol", list(Symbol))
+    def test_render_coincident_markers_of_one_category_with_source_over(
+        self, symbol: Symbol
+    ) -> None:
+        single = render(markers([[50, 40]], [HALF_BLUE_CATEGORY], symbol, size=10))
+        double = render(
+            markers([[50, 40], [50, 40]], [HALF_BLUE_CATEGORY] * 2, symbol, size=10)
+        )
+
+        assert single[40, 50].tolist() == HALF_BLUE
+        assert double[40, 50].tolist() == [*HALF_BLUE[:3], over(HALF_BLUE[3], 2)]
+        assert (covered(double) == covered(single)).all()
+
+    def test_render_overlapping_markers_of_one_category_with_source_over(
+        self,
+    ) -> None:
+        image = render(markers([[10, 10], [12, 10]], [HALF_BLUE_CATEGORY] * 2, size=5))
+
+        assert image[10, 9, 3] == HALF_BLUE[3]
+        assert image[10, 11, 3] == over(HALF_BLUE[3], 2)
+        assert image[10, 13, 3] == HALF_BLUE[3]
+
+    def test_render_overlapping_polylines_of_one_category_with_source_over(
+        self,
+    ) -> None:
+        line: list[list[float]] = [[10, 10], [90, 10]]
+        single = render(polylines(line, [0], [HALF_BLUE_CATEGORY]))
+        double = render(polylines(line + line, [0, 2], [HALF_BLUE_CATEGORY] * 2))
+
+        single_alpha = int(single[10, 50, 3])
+        assert single_alpha > 0
+        assert double[10, 50, :3].tolist() == HALF_BLUE[:3]
+        assert abs(int(double[10, 50, 3]) - over(single_alpha, 2)) <= 1
+
+    def test_render_crossing_polylines_of_one_category_with_source_over(
+        self,
+    ) -> None:
+        image = render(
+            polylines(
+                [[10, 40], [90, 40], [50, 5], [50, 75]],
+                [0, 2],
+                [HALF_BLUE_CATEGORY] * 2,
+            )
+        )
+
+        crossing_alpha = int(image[40, 50, 3])
+        assert crossing_alpha > image[40, 20, 3]
+        assert abs(crossing_alpha - over(int(image[40, 20, 3]), 2)) <= 1
+
+    def test_render_polyline_overlapping_itself_not_like_two_tracks(self) -> None:
+        """A track is one stroke, like a matplotlib path, not one stroke per pass."""
+        line: list[list[float]] = [[10, 10], [90, 10]]
+        back_and_forth = render(polylines([*line, [10, 10]], [0], [HALF_BLUE_CATEGORY]))
+        two_tracks = render(polylines(line + line, [0, 2], [HALF_BLUE_CATEGORY] * 2))
+
+        assert back_and_forth[10, 50, 3] < two_tracks[10, 50, 3]
 
     def test_background_unchanged_where_nothing_is_drawn(self) -> None:
         rng = numpy.random.default_rng(0)

@@ -10,6 +10,10 @@ JPEG_DATA_URL_PREFIX = "data:image/jpeg;base64,"
 """Quality of the JPEG encoded canvas. Keeps thin anti-aliased track lines crisp,
 while the encoded frame is about a fifth of the PNG."""
 JPEG_QUALITY = 90
+"""Chroma subsampling 4:4:4, i.e. none. Pillow subsamples the colors by two in both
+directions by default, which turns one pixel wide colored track lines and bounding
+boxes into a different color bleeding into their neighbors."""
+JPEG_FULL_CHROMA = 0
 RGB = "RGB"
 RGBA = "RGBA"
 ALPHA = "A"
@@ -23,7 +27,8 @@ def to_data_url(image: Image.Image) -> str:
 
     JPEG encodes about 20 times faster than PNG and is about a fifth of its size.
     JPEG has no alpha channel, therefore transparent parts of the image are
-    composed over the OTC green.
+    composed over the OTC green. The colors are kept in full resolution, so that
+    thin colored lines keep their color.
 
     Args:
         image (Image.Image): image to encode.
@@ -32,7 +37,9 @@ def to_data_url(image: Image.Image) -> str:
         str: the encoded image as data URL.
     """
     buffer = io.BytesIO()
-    _on_background(image).save(buffer, JPEG_FORMAT, quality=JPEG_QUALITY)
+    _on_background(image).save(
+        buffer, JPEG_FORMAT, quality=JPEG_QUALITY, subsampling=JPEG_FULL_CHROMA
+    )
     return JPEG_DATA_URL_PREFIX + base64.b64encode(buffer.getvalue()).decode()
 
 
