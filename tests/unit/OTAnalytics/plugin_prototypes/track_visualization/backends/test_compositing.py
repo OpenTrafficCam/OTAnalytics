@@ -3,6 +3,9 @@ from numpy import ndarray
 
 from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import (
     PremultipliedCanvas,
+    accumulated_alpha,
+    log_transmission_table,
+    repeated_alpha,
 )
 
 RED = numpy.array([255, 0, 0, 255], dtype=numpy.uint8)
@@ -89,3 +92,41 @@ class TestPremultipliedCanvas:
         canvas.paint(numpy.full((5, 5), 255, numpy.uint8), WIDTH + 1, 0, RED)
 
         assert not canvas.to_image().any()
+
+    def test_paint_alpha_like_paint_with_the_equivalent_coverage(self) -> None:
+        coverage = random_coverage(seed=7)
+        by_coverage = PremultipliedCanvas(WIDTH, HEIGHT)
+        by_alpha = PremultipliedCanvas(WIDTH, HEIGHT)
+
+        by_coverage.paint(coverage, 2, -1, HALF_GREEN)
+        by_alpha.paint_alpha(
+            coverage.astype(numpy.float32) * HALF_GREEN[3] / (255 * 255),
+            2,
+            -1,
+            HALF_GREEN,
+        )
+
+        assert by_alpha.to_image().tolist() == by_coverage.to_image().tolist()
+
+
+class TestAccumulation:
+    def test_repeated_alpha_composes_marks_with_over(self) -> None:
+        alpha = repeated_alpha(numpy.array([0, 1, 2, 3], numpy.float32), HALF_GREEN)
+
+        one = HALF_GREEN[3] / 255
+        expected = [0, one, 1 - (1 - one) ** 2, 1 - (1 - one) ** 3]
+        numpy.testing.assert_allclose(alpha, expected, rtol=1e-6)
+
+    def test_summed_log_transmission_composes_marks_with_over(self) -> None:
+        table = log_transmission_table(HALF_GREEN)
+        coverages = numpy.array([255, 128, 0], dtype=numpy.uint8)
+
+        alpha = accumulated_alpha(table[coverages].sum(keepdims=True))
+
+        transmission = numpy.prod(1 - coverages / 255 * HALF_GREEN[3] / 255)
+        numpy.testing.assert_allclose(alpha, [1 - transmission], rtol=1e-5)
+
+    def test_opaque_marks_accumulate_to_full_alpha(self) -> None:
+        alpha = accumulated_alpha(log_transmission_table(RED)[[255]])
+
+        assert numpy.rint(alpha * 255).tolist() == [255]
