@@ -444,9 +444,7 @@ class TestTrackGeometryPlotter:
         data_provider.get_data.return_value = data_frame
         color_palette_provider.get.return_value = {"Class 1": "green", "Class 2": "red"}
 
-        plotter = TrackGeometryPlotter(
-            data_provider, color_palette_provider, enable_legend=False
-        )
+        plotter = TrackGeometryPlotter(data_provider, color_palette_provider)
 
         plotter.plot(axes)
         assert mock_plot_dataframe.call_count == call_count
@@ -750,6 +748,19 @@ class TestTrackGeometryPlotterPlotDataframe:
         ]
         assert labels == [CAR, BICYCLE]
         axes.legend.assert_called_once_with(loc="upper right")
+
+    def test_plot_without_legend_by_default(self) -> None:
+        color_palette_provider = Mock(spec=ColorPaletteProvider)
+        color_palette_provider.get.return_value = {"car": "green", "bicycle": "red"}
+        axes = Mock()
+        plotter = TrackGeometryPlotter(
+            create_data_provider(create_tracks_dataframe()), color_palette_provider
+        )
+
+        plotter.plot(axes)
+
+        assert axes.add_collection.call_count == 2
+        axes.legend.assert_not_called()
 
 
 class TestPolarsTracksOffsetProvider:
