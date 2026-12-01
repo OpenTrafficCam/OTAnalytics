@@ -536,6 +536,38 @@ class TestEventRepository:
             )
         )
 
+    def test_remove_without_sections_removes_nothing(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        stored = events(event_1_section_1(), event_1_section_2(), enter_scene_event_1())
+        repository.add_all(stored)
+
+        repository.remove([])
+
+        assert repository.get_all() == stored
+        assert repository.retain_missing([section_1]) == []
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset())
+        )
+
+    def test_remove_events_by_road_user_ids_without_ids_removes_nothing(
+        self,
+    ) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        stored = events(event_1_section_1(), enter_scene_event_1())
+        repository.add_all(stored)
+
+        repository.remove_events_by_road_user_ids([])
+
+        assert repository.get_all() == stored
+        assert repository.retain_missing([section_1]) == []
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset())
+        )
+
     def test_get_filters_events(self) -> None:
         repository = create_repository()
         repository.add_all(

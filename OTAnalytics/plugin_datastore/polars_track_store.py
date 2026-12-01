@@ -18,6 +18,7 @@ import numpy
 import polars as pl
 import shapely
 from more_itertools import batched
+from polars.dataframe.group_by import GroupBy
 from shapely.creation import prepare
 from shapely.geometry.base import BaseGeometry
 from shapely.vectorized import contains
@@ -68,6 +69,8 @@ from OTAnalytics.plugin_parser import ottrk_dataformat
 
 RANK = "rank"
 MINIMUM_DETECTIONS = 2
+# A segment connects two consecutive detections of a track.
+DETECTIONS_PER_SEGMENT = 2
 OLD_TRACK_ID = "old_track_id"
 
 
@@ -900,21 +903,26 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         )
 
     def __first_segments(self) -> pl.DataFrame:
-        position = pl.col(LEVEL_OCCURRENCE).rank("ordinal").over(LEVEL_TRACK_ID)
-        segments = self.__create_segments(self._dataset.filter(position <= 2))
+        segments = self.__create_segments(
+            self.__detections_by_track().head(DETECTIONS_PER_SEGMENT)
+        )
         if segments.is_empty():
             return segments
         return segments.group_by(LEVEL_TRACK_ID, maintain_order=True).first()
 
     def __last_segments(self) -> pl.DataFrame:
-        position = pl.col(LEVEL_OCCURRENCE).rank("ordinal").over(LEVEL_TRACK_ID)
-        detections = pl.len().over(LEVEL_TRACK_ID)
         segments = self.__create_segments(
-            self._dataset.filter(position >= detections - 1)
+            self.__detections_by_track().tail(DETECTIONS_PER_SEGMENT)
         )
         if segments.is_empty():
             return segments
         return segments.group_by(LEVEL_TRACK_ID, maintain_order=True).last()
+
+    def __detections_by_track(self) -> GroupBy:
+        """Group the detections by track, ordered by occurrence within each track."""
+        return self._dataset.sort([LEVEL_TRACK_ID, LEVEL_OCCURRENCE]).group_by(
+            LEVEL_TRACK_ID, maintain_order=True
+        )
 
     def __create_segments(self, detections: pl.DataFrame) -> pl.DataFrame:
         """Create track segments from the given detections of this dataset."""
