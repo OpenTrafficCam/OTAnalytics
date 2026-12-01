@@ -25,27 +25,14 @@ from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store imp
     PolarsTrackGeometryDataset,
 )
 from OTAnalytics.plugin_parser.feathers_parser import FeathersParser, use_feather_file
+from tests.benchmark import otcamera19
 
-TRACK_FILE_TIMES = [
-    "08-00",
-    "08-15",
-    "08-30",
-    "08-45",
-    "09-00",
-    "09-15",
-    "09-30",
-    "09-45",
-]
-FILE_COUNTS = [1, 2, 4, 8]
 GEOMETRY_FACTORY = PolarsTrackGeometryDataset.from_track_dataset
 
 
 @pytest.fixture(scope="module")
 def track_files(test_data_dir: Path) -> list[Path]:
-    files = [
-        test_data_dir / f"OTCamera19_FR20_2023-05-24_{time}-00.ottrk"
-        for time in TRACK_FILE_TIMES
-    ]
+    files = otcamera19.track_files(test_data_dir)
     for file in files:
         use_feather_file(file)
     return files
@@ -55,7 +42,7 @@ def files_id(count: int) -> str:
     return f"{count}_files"
 
 
-@pytest.fixture(scope="module", params=FILE_COUNTS, ids=files_id)
+@pytest.fixture(scope="module", params=otcamera19.FILE_COUNTS, ids=files_id)
 def files_to_load(
     request: pytest.FixtureRequest, track_files: list[Path]
 ) -> list[Path]:
