@@ -6,6 +6,7 @@ import polars as pl
 
 from OTAnalytics.domain import track
 from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
+from OTAnalytics.helpers.polars_csv import write_csv
 from OTAnalytics.plugin_track_export.csv.writers.polars import set_column_order_polars
 
 
@@ -25,11 +26,11 @@ class DomainTrackDatasetCsvWriter:
                 }
                 current[track.TRACK_CLASSIFICATION] = track_classification
                 detections.append(current)
+        # Missing numbers are written as empty cells, not as NaN.
         dataframe = set_column_order_polars(
-            pl.DataFrame(detections, infer_schema_length=None)
+            pl.DataFrame(detections, infer_schema_length=None).fill_nan(None)
         )
-        with open(output_path, "ab" if append else "wb") as file:
-            dataframe.write_csv(file, include_header=not append)
+        write_csv(dataframe, output_path, append)
 
 
 def _to_csv_value(value: Any) -> Any:

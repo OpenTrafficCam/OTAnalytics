@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Iterable, Iterator, Optional
 
 import polars as pl
@@ -8,6 +8,7 @@ from OTAnalytics.domain.event import (
     Event,
     EventDataset,
     EventDatasetFactory,
+    ImproperFormattedFilename,
     SectionIdSet,
 )
 from OTAnalytics.domain.geometry import (
@@ -46,13 +47,16 @@ SORT_COLUMNS = [
     event.SECTION_ID,
     event.EVENT_TYPE,
 ]
-GEO_COLUMNS = [event.GEO_X, event.GEO_Y]
-
-# Datetime columns are inferred, so that their time zone is kept.
-NON_DATETIME_SCHEMA: dict[str, Any] = {
+# Event times are stored in UTC, so that events and query dates of different time
+# zones are comparable. Naive values are taken as UTC (see day_statistics.as_utc).
+TIME_ZONE = "UTC"
+DATETIME = pl.Datetime("us", TIME_ZONE)
+DATETIME_COLUMNS = [event.OCCURRENCE, event.INTERPOLATED_OCCURRENCE]
+SCHEMA: dict[str, Any] = {
     event.ROAD_USER_ID: pl.String,
     event.ROAD_USER_TYPE: pl.String,
     event.HOSTNAME: pl.String,
+    event.OCCURRENCE: DATETIME,
     event.FRAME_NUMBER: pl.Int64,
     event.SECTION_ID: pl.String,
     EVENT_COORDINATE_X: pl.Float64,
@@ -61,28 +65,13 @@ NON_DATETIME_SCHEMA: dict[str, Any] = {
     DIRECTION_VECTOR_X: pl.Float64,
     DIRECTION_VECTOR_Y: pl.Float64,
     event.VIDEO_NAME: pl.String,
-    INTERPOLATED_EVENT_COORDINATE_X: pl.Float64,
-    INTERPOLATED_EVENT_COORDINATE_Y: pl.Float64,
-    event.GEO_X: pl.Float64,
-    event.GEO_Y: pl.Float64,
-}
-EMPTY_SCHEMA: dict[str, Any] = {
-    event.ROAD_USER_ID: pl.String,
-    event.ROAD_USER_TYPE: pl.String,
-    event.HOSTNAME: pl.String,
-    event.OCCURRENCE: pl.Datetime,
-    event.FRAME_NUMBER: pl.Int64,
-    event.SECTION_ID: pl.String,
-    EVENT_COORDINATE_X: pl.Float64,
-    EVENT_COORDINATE_Y: pl.Float64,
-    event.EVENT_TYPE: pl.String,
-    DIRECTION_VECTOR_X: pl.Float64,
-    DIRECTION_VECTOR_Y: pl.Float64,
-    event.VIDEO_NAME: pl.String,
-    event.INTERPOLATED_OCCURRENCE: pl.Datetime,
+    event.INTERPOLATED_OCCURRENCE: DATETIME,
     INTERPOLATED_EVENT_COORDINATE_X: pl.Float64,
     INTERPOLATED_EVENT_COORDINATE_Y: pl.Float64,
 }
+GEO_SCHEMA: dict[str, Any] = {event.GEO_X: pl.Float64, event.GEO_Y: pl.Float64}
+SCHEMA_WITH_GEO: dict[str, Any] = SCHEMA | GEO_SCHEMA
+GEO_COLUMNS = list(GEO_SCHEMA)
 
 
 class PolarsSectionIdSet(SectionIdSet):
@@ -141,10 +130,12 @@ class PolarsEventDataset(EventDataset):
 
     def __init__(self, events: pl.DataFrame | None = None) -> None:
         if events is None or events.is_empty():
-            self._events = pl.DataFrame(schema=EMPTY_SCHEMA)
+            self._events = pl.DataFrame(schema=SCHEMA)
         else:
-            self._events = events.unique(maintain_order=True).sort(
-                SORT_COLUMNS, nulls_last=False, maintain_order=True
+            self._events = (
+                _to_utc(events)
+                .unique(maintain_order=True)
+                .sort(SORT_COLUMNS, nulls_last=False, maintain_order=True)
             )
 
     @staticmethod
@@ -152,7 +143,7 @@ class PolarsEventDataset(EventDataset):
         rows = [_to_row(_event) for _event in events]
         if not rows:
             return PolarsEventDataset()
-        frame = pl.DataFrame(rows, schema_overrides=NON_DATETIME_SCHEMA)
+        frame = pl.DataFrame(rows, schema=SCHEMA_WITH_GEO, orient="row")
         if all(
             frame.get_column(column).null_count() == len(frame)
             for column in GEO_COLUMNS
@@ -182,19 +173,7 @@ class PolarsEventDataset(EventDataset):
         return self._events.is_empty()
 
     def add_all(self, other: EventDataset) -> EventDataset:
-        other_dataset = (
-            other
-            if isinstance(other, PolarsEventDataset)
-            else PolarsEventDataset.from_events(other)
-        )
-        frames = [
-            frame
-            for frame in (self._events, other_dataset._events)
-            if not frame.is_empty()
-        ]
-        if not frames:
-            return PolarsEventDataset()
-        return PolarsEventDataset(pl.concat(frames, how="diagonal_relaxed"))
+        return _merge([self, other])
 
     def filter(
         self,
@@ -204,14 +183,11 @@ class PolarsEventDataset(EventDataset):
         event_types: Iterable[EventType] | None = None,
         road_user_ids: Iterable[str] | None = None,
     ) -> EventDataset:
-        if self.is_empty():
-            # The empty schema has no time zone; comparing it with an aware date fails.
-            return self
         conditions: list[pl.Expr] = []
         if start_date is not None:
-            conditions.append(pl.col(event.OCCURRENCE) >= start_date)
+            conditions.append(pl.col(event.OCCURRENCE) >= _as_utc(start_date))
         if end_date is not None:
-            conditions.append(pl.col(event.OCCURRENCE) <= end_date)
+            conditions.append(pl.col(event.OCCURRENCE) <= _as_utc(end_date))
         if section_values := _section_values(sections):
             conditions.append(pl.col(event.SECTION_ID).is_in(section_values))
         if type_values := [_type.value for _type in event_types or []]:
@@ -244,15 +220,13 @@ class PolarsEventDataset(EventDataset):
         return PolarsSectionIdSet(self._events.get_column(event.SECTION_ID))
 
     def first_after(self, date: datetime) -> Optional[Event]:
-        if self.is_empty():
-            return None
-        return self.__first(self._events.filter(pl.col(event.OCCURRENCE) > date))
+        return self.__first(
+            self._events.filter(pl.col(event.OCCURRENCE) > _as_utc(date))
+        )
 
     def last_before(self, date: datetime) -> Optional[Event]:
-        if self.is_empty():
-            return None
         return self.__first(
-            self._events.filter(pl.col(event.OCCURRENCE) < date).reverse()
+            self._events.filter(pl.col(event.OCCURRENCE) < _as_utc(date)).reverse()
         )
 
     @staticmethod
@@ -269,6 +243,50 @@ class PolarsEventDatasetFactory(EventDatasetFactory):
     def from_events(self, events: Iterable[Event]) -> EventDataset:
         return PolarsEventDataset.from_events(events)
 
+    def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
+        return _merge(datasets)
+
+
+def _merge(datasets: Iterable[EventDataset]) -> PolarsEventDataset:
+    """Concatenate all datasets at once, so that they are sorted only once."""
+    frames = [
+        frame
+        for frame in (_as_polars(dataset)._events for dataset in datasets)
+        if not frame.is_empty()
+    ]
+    if not frames:
+        return PolarsEventDataset()
+    return PolarsEventDataset(pl.concat(frames, how="diagonal_relaxed"))
+
+
+def _as_polars(dataset: EventDataset) -> PolarsEventDataset:
+    if isinstance(dataset, PolarsEventDataset):
+        return dataset
+    return PolarsEventDataset.from_events(dataset)
+
+
+def _as_utc(date: datetime) -> datetime:
+    """Return the same instant in UTC. Naive dates are taken as UTC."""
+    if date.tzinfo is None:
+        return date.replace(tzinfo=timezone.utc)
+    return date.astimezone(timezone.utc)
+
+
+def _to_utc(events: pl.DataFrame) -> pl.DataFrame:
+    """Store all event times in UTC. Naive times are taken as UTC."""
+    converted = []
+    for column in DATETIME_COLUMNS:
+        dtype = events.schema.get(column)
+        if not isinstance(dtype, pl.Datetime) or dtype == DATETIME:
+            continue
+        values = pl.col(column)
+        if dtype.time_zone is None:
+            values = values.dt.replace_time_zone(TIME_ZONE)
+        else:
+            values = values.dt.convert_time_zone(TIME_ZONE)
+        converted.append(values.cast(DATETIME))
+    return events.with_columns(converted) if converted else events
+
 
 def _section_values(sections: Iterable[SectionId] | None) -> list[str]:
     return [section.id for section in sections or []]
@@ -279,7 +297,7 @@ def _to_row(_event: Event) -> dict[str, Any]:
         event.ROAD_USER_ID: _event.road_user_id,
         event.ROAD_USER_TYPE: _event.road_user_type,
         event.HOSTNAME: _event.hostname,
-        event.OCCURRENCE: _event.occurrence,
+        event.OCCURRENCE: _as_utc(_event.occurrence),
         event.FRAME_NUMBER: _event.frame_number,
         event.SECTION_ID: _event.section_id.id if _event.section_id else None,
         EVENT_COORDINATE_X: _event.event_coordinate.x,
@@ -288,7 +306,7 @@ def _to_row(_event: Event) -> dict[str, Any]:
         DIRECTION_VECTOR_X: _event.direction_vector.x1,
         DIRECTION_VECTOR_Y: _event.direction_vector.x2,
         event.VIDEO_NAME: _event.video_name,
-        event.INTERPOLATED_OCCURRENCE: _event.interpolated_occurrence,
+        event.INTERPOLATED_OCCURRENCE: _as_utc(_event.interpolated_occurrence),
         INTERPOLATED_EVENT_COORDINATE_X: _event.interpolated_event_coordinate.x,
         INTERPOLATED_EVENT_COORDINATE_Y: _event.interpolated_event_coordinate.y,
         event.GEO_X: _event.geo_x,
@@ -352,6 +370,9 @@ _PREVIOUS_OFFSET_X = "_previous_offset_x"
 _PREVIOUS_OFFSET_Y = "_previous_offset_y"
 _NEXT_OFFSET_X = "_next_offset_x"
 _NEXT_OFFSET_Y = "_next_offset_y"
+# Shift distances to read the adjacent detection of the same track.
+_PREVIOUS_DETECTION = 1
+_NEXT_DETECTION = -1
 
 
 def create_area_events(
@@ -373,11 +394,26 @@ def create_area_events(
             (pl.col(track.Y) + offset.y * pl.col(track.H)).alias(_OFFSET_Y),
         )
         .with_columns(
-            pl.col(INSIDE).shift(1).over(by_track).alias(_PREVIOUS_INSIDE),
-            pl.col(_OFFSET_X).shift(1).over(by_track).alias(_PREVIOUS_OFFSET_X),
-            pl.col(_OFFSET_Y).shift(1).over(by_track).alias(_PREVIOUS_OFFSET_Y),
-            pl.col(_OFFSET_X).shift(-1).over(by_track).alias(_NEXT_OFFSET_X),
-            pl.col(_OFFSET_Y).shift(-1).over(by_track).alias(_NEXT_OFFSET_Y),
+            pl.col(INSIDE)
+            .shift(_PREVIOUS_DETECTION)
+            .over(by_track)
+            .alias(_PREVIOUS_INSIDE),
+            pl.col(_OFFSET_X)
+            .shift(_PREVIOUS_DETECTION)
+            .over(by_track)
+            .alias(_PREVIOUS_OFFSET_X),
+            pl.col(_OFFSET_Y)
+            .shift(_PREVIOUS_DETECTION)
+            .over(by_track)
+            .alias(_PREVIOUS_OFFSET_Y),
+            pl.col(_OFFSET_X)
+            .shift(_NEXT_DETECTION)
+            .over(by_track)
+            .alias(_NEXT_OFFSET_X),
+            pl.col(_OFFSET_Y)
+            .shift(_NEXT_DETECTION)
+            .over(by_track)
+            .alias(_NEXT_OFFSET_Y),
         )
     )
     starts_inside = data.filter(
@@ -415,7 +451,7 @@ def create_area_events(
             ),
         )
     )
-    return pl.concat([starts_inside, changes])
+    return _validate_hostnames(pl.concat([starts_inside, changes]))
 
 
 def _area_event_columns(
@@ -425,24 +461,59 @@ def _area_event_columns(
     y: pl.Expr,
     direction: list[pl.Expr],
 ) -> list[pl.Expr]:
+    return _event_columns(
+        video_name=track.VIDEO_NAME,
+        occurrence=track.OCCURRENCE,
+        frame=track.FRAME,
+        section_id=pl.lit(section_id.id),
+        event_type=event_type,
+        x=x,
+        y=y,
+        direction=direction,
+    )
+
+
+def _event_columns(
+    video_name: str,
+    occurrence: str,
+    frame: str,
+    section_id: pl.Expr,
+    event_type: pl.Expr,
+    x: pl.Expr,
+    y: pl.Expr,
+    direction: list[pl.Expr],
+) -> list[pl.Expr]:
+    """Project track columns onto the event schema. The event happens exactly at
+    the given detection, so occurrence and coordinate are not interpolated."""
     return [
         pl.col(track.TRACK_ID).alias(event.ROAD_USER_ID),
         pl.col(track.TRACK_CLASSIFICATION).alias(event.ROAD_USER_TYPE),
-        pl.col(track.VIDEO_NAME)
-        .str.extract(event.FILE_NAME_PATTERN)
-        .alias(event.HOSTNAME),
-        pl.col(track.OCCURRENCE).alias(event.OCCURRENCE),
-        pl.col(track.FRAME).cast(pl.Int64).alias(event.FRAME_NUMBER),
-        pl.lit(section_id.id).alias(event.SECTION_ID),
+        pl.col(video_name).str.extract(event.FILE_NAME_PATTERN).alias(event.HOSTNAME),
+        pl.col(occurrence).alias(event.OCCURRENCE),
+        pl.col(frame).cast(pl.Int64).alias(event.FRAME_NUMBER),
+        section_id.cast(pl.String).alias(event.SECTION_ID),
         x.cast(pl.Float64).alias(EVENT_COORDINATE_X),
         y.cast(pl.Float64).alias(EVENT_COORDINATE_Y),
         event_type.alias(event.EVENT_TYPE),
         *direction,
-        pl.col(track.VIDEO_NAME).alias(event.VIDEO_NAME),
-        pl.col(track.OCCURRENCE).alias(event.INTERPOLATED_OCCURRENCE),
+        pl.col(video_name).alias(event.VIDEO_NAME),
+        pl.col(occurrence).alias(event.INTERPOLATED_OCCURRENCE),
         x.cast(pl.Float64).alias(INTERPOLATED_EVENT_COORDINATE_X),
         y.cast(pl.Float64).alias(INTERPOLATED_EVENT_COORDINATE_Y),
     ]
+
+
+def _validate_hostnames(events: pl.DataFrame) -> pl.DataFrame:
+    """Ensure that the hostname could be extracted from every video name.
+
+    Raises:
+        ImproperFormattedFilename: if the hostname of a video name is missing.
+    """
+    missing = events.filter(pl.col(event.HOSTNAME).is_null())
+    if not missing.is_empty():
+        name = missing.get_column(event.VIDEO_NAME)[0]
+        raise ImproperFormattedFilename(f"Could not parse {name}. Hostname is missing.")
+    return events
 
 
 def create_scene_events(segments: pl.DataFrame, event_type: EventType) -> pl.DataFrame:
@@ -468,24 +539,18 @@ def create_scene_events(segments: pl.DataFrame, event_type: EventType) -> pl.Dat
             END_GEO_X,
             END_GEO_Y,
         )
-    columns = [
-        pl.col(track.TRACK_ID).alias(event.ROAD_USER_ID),
-        pl.col(track.TRACK_CLASSIFICATION).alias(event.ROAD_USER_TYPE),
-        pl.col(video_name).str.extract(event.FILE_NAME_PATTERN).alias(event.HOSTNAME),
-        pl.col(occurrence).alias(event.OCCURRENCE),
-        pl.col(frame).cast(pl.Int64).alias(event.FRAME_NUMBER),
-        pl.lit(None, dtype=pl.String).alias(event.SECTION_ID),
-        pl.col(x).alias(EVENT_COORDINATE_X),
-        pl.col(y).alias(EVENT_COORDINATE_Y),
-        pl.lit(event_type.value).alias(event.EVENT_TYPE),
-        *normalized_direction(
+    columns = _event_columns(
+        video_name=video_name,
+        occurrence=occurrence,
+        frame=frame,
+        section_id=pl.lit(None),
+        event_type=pl.lit(event_type.value),
+        x=pl.col(x),
+        y=pl.col(y),
+        direction=normalized_direction(
             pl.col(START_X), pl.col(START_Y), pl.col(END_X), pl.col(END_Y)
         ),
-        pl.col(video_name).alias(event.VIDEO_NAME),
-        pl.col(occurrence).alias(event.INTERPOLATED_OCCURRENCE),
-        pl.col(x).alias(INTERPOLATED_EVENT_COORDINATE_X),
-        pl.col(y).alias(INTERPOLATED_EVENT_COORDINATE_Y),
-    ]
+    )
     if geo_x in segments.columns and geo_y in segments.columns:
         columns += [pl.col(geo_x).alias(event.GEO_X), pl.col(geo_y).alias(event.GEO_Y)]
-    return segments.select(columns)
+    return _validate_hostnames(segments.select(columns))
