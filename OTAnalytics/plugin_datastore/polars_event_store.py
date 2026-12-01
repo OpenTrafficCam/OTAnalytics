@@ -370,6 +370,9 @@ _PREVIOUS_OFFSET_X = "_previous_offset_x"
 _PREVIOUS_OFFSET_Y = "_previous_offset_y"
 _NEXT_OFFSET_X = "_next_offset_x"
 _NEXT_OFFSET_Y = "_next_offset_y"
+# Shift distances to read the adjacent detection of the same track.
+_PREVIOUS_DETECTION = 1
+_NEXT_DETECTION = -1
 
 
 def create_area_events(
@@ -391,11 +394,26 @@ def create_area_events(
             (pl.col(track.Y) + offset.y * pl.col(track.H)).alias(_OFFSET_Y),
         )
         .with_columns(
-            pl.col(INSIDE).shift(1).over(by_track).alias(_PREVIOUS_INSIDE),
-            pl.col(_OFFSET_X).shift(1).over(by_track).alias(_PREVIOUS_OFFSET_X),
-            pl.col(_OFFSET_Y).shift(1).over(by_track).alias(_PREVIOUS_OFFSET_Y),
-            pl.col(_OFFSET_X).shift(-1).over(by_track).alias(_NEXT_OFFSET_X),
-            pl.col(_OFFSET_Y).shift(-1).over(by_track).alias(_NEXT_OFFSET_Y),
+            pl.col(INSIDE)
+            .shift(_PREVIOUS_DETECTION)
+            .over(by_track)
+            .alias(_PREVIOUS_INSIDE),
+            pl.col(_OFFSET_X)
+            .shift(_PREVIOUS_DETECTION)
+            .over(by_track)
+            .alias(_PREVIOUS_OFFSET_X),
+            pl.col(_OFFSET_Y)
+            .shift(_PREVIOUS_DETECTION)
+            .over(by_track)
+            .alias(_PREVIOUS_OFFSET_Y),
+            pl.col(_OFFSET_X)
+            .shift(_NEXT_DETECTION)
+            .over(by_track)
+            .alias(_NEXT_OFFSET_X),
+            pl.col(_OFFSET_Y)
+            .shift(_NEXT_DETECTION)
+            .over(by_track)
+            .alias(_NEXT_OFFSET_Y),
         )
     )
     starts_inside = data.filter(
