@@ -62,7 +62,6 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     FlowLayerPlotter,
     MatplotlibPlotterImplementation,
     MatplotlibTrackPlotter,
-    NonLegendTrackGeometryPlotter,
     PlotterPrototype,
     PolarsDataFrameProvider,
     PolarsTrackProvider,
@@ -175,17 +174,11 @@ def create_track_geometry_plotter(
     alpha: float,
     enable_legend: bool,
 ) -> MatplotlibPlotterImplementation:
-    if enable_legend:
-        return TrackGeometryPlotter(
-            polars_data_provider,
-            color_palette_provider,
-            alpha=alpha,
-            enable_legend=enable_legend,
-        )
-    return NonLegendTrackGeometryPlotter(
+    return TrackGeometryPlotter(
         polars_data_provider,
         color_palette_provider,
         alpha=alpha,
+        enable_legend=enable_legend,
     )
 
 
