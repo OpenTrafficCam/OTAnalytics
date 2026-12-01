@@ -123,11 +123,11 @@ PlotterBuilder = Callable[
 
 PLOTTERS: dict[str, PlotterBuilder] = {
     "lines": lambda factory, data, palette: factory.create_track_geometry_plotter(
-        data, palette, alpha=ALPHA_ALL_TRACKS_PLOTTER, enable_legend=False
+        data, palette, alpha=ALPHA_ALL_TRACKS_PLOTTER
     ),
     "start_end_points": lambda factory, data, palette: (
         factory.create_track_start_end_point_plotter(
-            data, palette, alpha=ALPHA_HIGHLIGHT_START_END_POINTS, enable_legend=False
+            data, palette, alpha=ALPHA_HIGHLIGHT_START_END_POINTS
         )
     ),
     "points": lambda factory, data, palette: factory.create_track_point_plotter(
@@ -378,7 +378,6 @@ def layer_plotters(
             data,
             color_palette_provider,
             alpha=ALPHA_HIGHLIGHT_TRACKS,
-            enable_legend=False,
         )
         for data in LAYERS[request.param](
             application, StaticDataProvider(detections_100k)
