@@ -42,6 +42,7 @@ END_TIME = "end occurrence time"
 DATE_FORMAT = "%Y-%m-%d"
 TIME_FORMAT = "%H:%M:%S"
 DATE_TIME_FORMAT = f"{DATE_FORMAT} {TIME_FORMAT}"
+"""Format of the count time slots, shared with the counts plotter."""
 
 DESIRED_COLUMNS_ORDER = [
     LEVEL_START_TIME,
