@@ -1,5 +1,5 @@
+from collections.abc import Callable, Iterable, Sequence
 from multiprocessing import Pool
-from typing import Callable, Iterable, Sequence
 
 from OTAnalytics.application.config import DEFAULT_NUM_PROCESSES
 from OTAnalytics.application.logger import logger
@@ -53,7 +53,4 @@ class MultiprocessingIntersectParallelization(IntersectParallelizationStrategy):
     def _combine_event_datasets(
         self, event_datasets: Iterable[EventDataset]
     ) -> EventDataset:
-        combined = self._event_dataset_factory.empty()
-        for dataset in event_datasets:
-            combined = combined.add_all(dataset)
-        return combined
+        return self._event_dataset_factory.merge(event_datasets)

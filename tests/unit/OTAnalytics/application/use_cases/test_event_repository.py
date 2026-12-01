@@ -49,11 +49,19 @@ class TestAddEvents:
         add_events(events, sections)
         event_repository.add_all.assert_called_once_with(events, sections)
 
-    def test_add_empty_events_is_skipped(
+    def test_add_empty_events_records_intersected_sections(
         self, event_repository: Mock, sections: list[SectionId]
     ) -> None:
         add_events = AddEvents(event_repository)
-        add_events(FakeEventDataset(), sections)
+        empty = FakeEventDataset()
+        add_events(empty, sections)
+        event_repository.add_all.assert_called_once_with(empty, sections)
+
+    def test_add_empty_events_without_sections_is_skipped(
+        self, event_repository: Mock
+    ) -> None:
+        add_events = AddEvents(event_repository)
+        add_events(FakeEventDataset(), [])
         event_repository.add_all.assert_not_called()
 
 

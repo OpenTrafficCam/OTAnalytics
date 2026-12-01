@@ -13,6 +13,7 @@ from OTAnalytics.application.use_cases.road_user_assignment_export import (
 )
 from OTAnalytics.application.use_cases.track_repository import GetAllTracks
 from OTAnalytics.domain.section import SectionRepository
+from OTAnalytics.helpers.polars_csv import write_csv
 
 _GEO_COLUMNS = [ras.START_GEO_X, ras.START_GEO_Y, ras.END_GEO_X, ras.END_GEO_Y]
 
@@ -38,8 +39,7 @@ class RoadUserAssignmentCsvExporter(RoadUserAssignmentExporter):
         ).fill_nan(None)
         if all(df[col].null_count() == df.height for col in _GEO_COLUMNS):
             df = df.drop(_GEO_COLUMNS)
-        with open(self._outputfile, "ab" if append else "wb") as file:
-            df.write_csv(file, include_header=not append)
+        write_csv(df, self._outputfile, append)
 
 
 class SimpleRoadUserAssignmentExporterFactory:
