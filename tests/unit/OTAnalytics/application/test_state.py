@@ -1,7 +1,9 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from threading import Lock
+from typing import Optional
 from unittest.mock import Mock, call
 
 import pytest
@@ -288,6 +290,26 @@ class TestTrackImageUpdater:
         assert depths == [1, 1]
         assert track_view_state.background_image.get() == images[1]
 
+    def test_update_requested_after_the_last_check_plots_again(self) -> None:
+        """Another caller enters between the final request check and going idle."""
+        track_view_state = TrackViewState()
+        plotter = Mock(spec=Plotter)
+        plotter.plot.return_value = Mock(spec=TrackImage)
+        updater = TrackImageUpdater(
+            Mock(spec=Datastore),
+            track_view_state,
+            SectionState(Mock()),
+            FlowState(),
+            plotter,
+        )
+        updater._lock = _InterleavingLock(  # type: ignore[assignment]
+            after_release=2, interleave=updater.update_image
+        )
+
+        updater.update_image()
+
+        assert plotter.plot.call_count == 2
+
     def test_update_image_after_failed_plot(self) -> None:
         track_view_state = TrackViewState()
         image = Mock(spec=TrackImage)
@@ -306,6 +328,26 @@ class TestTrackImageUpdater:
         updater.update_image()
 
         assert track_view_state.background_image.get() == image
+
+
+class _InterleavingLock:
+    """Lock that runs another call right after its n-th release, as a second
+    thread acquiring the lock at that moment would."""
+
+    def __init__(self, after_release: int, interleave: Callable[[], None]) -> None:
+        self._lock = Lock()
+        self._releases = 0
+        self._after_release = after_release
+        self._interleave = interleave
+
+    def __enter__(self) -> None:
+        self._lock.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self._lock.release()
+        self._releases += 1
+        if self._releases == self._after_release:
+            self._interleave()
 
 
 @pytest.fixture

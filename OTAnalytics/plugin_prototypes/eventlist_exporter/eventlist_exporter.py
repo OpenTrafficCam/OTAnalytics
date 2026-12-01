@@ -38,6 +38,7 @@ from OTAnalytics.application.use_cases.export_events import (
 )
 from OTAnalytics.domain.event import Event
 from OTAnalytics.domain.section import Section
+from OTAnalytics.helpers.polars_csv import write_csv
 from OTAnalytics.plugin_parser.otvision_parser import OtEventListParser
 
 EXTENSION_CSV = "csv"
@@ -61,9 +62,12 @@ NUMBER_ROUNDED_COLUMNS = {
     event_list.GEO_Y: 3,
 }
 
+MICROSECONDS_PER_MILLISECOND = 1_000
+NANOSECONDS_PER_SECOND = 1e9
+
 DATETIME_ROUNDED_COLUMNS = {
-    event_list.OCCURRENCE: 1_000,
-    event_list.INTERPOLATED_OCCURRENCE: 1_000,
+    event_list.OCCURRENCE: MICROSECONDS_PER_MILLISECOND,
+    event_list.INTERPOLATED_OCCURRENCE: MICROSECONDS_PER_MILLISECOND,
 }
 """Columns to round to the given number of microseconds."""
 
@@ -170,7 +174,9 @@ class EventListDataFrameBuilder:
             _parse_date_time(event_list.OCCURRENCE)
             .dt.epoch("ns")
             .map_batches(
-                lambda nanoseconds: pl.Series(nanoseconds.to_numpy() / 1e9),
+                lambda nanoseconds: pl.Series(
+                    nanoseconds.to_numpy() / NANOSECONDS_PER_SECOND
+                ),
                 return_dtype=pl.Float64,
             )
             .alias(OCCURRENCE_SEC)
@@ -372,8 +378,7 @@ class EventListCSVExporter(EventListExporter):
         export_specification: EventExportSpecification,
     ) -> None:
         append = export_specification.export_mode.is_subsequent_write()
-        with open(save_file_path, "ab" if append else "wb") as file:
-            df_events.write_csv(file, include_header=not append)
+        write_csv(df_events, save_file_path, append)
 
     def get_extension(self) -> str:
         return f".{EXTENSION_CSV}"

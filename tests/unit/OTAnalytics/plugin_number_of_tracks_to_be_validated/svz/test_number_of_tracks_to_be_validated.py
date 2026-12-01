@@ -213,6 +213,42 @@ class TestSvzNumberOfTracksToBeValidated:
         assert target.calculate() == 0
         given_detection_rate_strategy.calculate.assert_not_called()
 
+    @pytest.mark.parametrize(
+        "detection_rate, expected",
+        [
+            (0.8949, 1),
+            (0.8951, 0),
+            (0.9000, 0),
+        ],
+    )
+    def test_calculate_compares_rates_at_svz_precision(
+        self,
+        given_tracks_provider: Mock,
+        given_tracks_assigned_to_all_flows: Mock,
+        given_rates_builder: MetricRatesBuilder,
+        detection_rate: float,
+        expected: int,
+    ) -> None:
+        """A rate rounding up to the SVZ rate of cars needs no validation."""
+        strategy = Mock()
+        strategy.calculate.return_value = DataFrame(
+            [
+                {
+                    TRACK_ID: "car",
+                    TRACK_CLASSIFICATION: OtcClasses.CAR,
+                    DETECTION_RATE: detection_rate,
+                }
+            ]
+        )
+        target = SvzNumberOfTracksToBeValidated(
+            tracks_provider=given_tracks_provider,
+            tracks_assigned_to_all_flows=given_tracks_assigned_to_all_flows,
+            detection_rate_strategy=strategy,
+            metric_rates_builder=given_rates_builder,
+        )
+
+        assert target.calculate() == expected
+
     def assert_strategy_called_with_tracks_assigned_to_flows(
         self, detection_rate_strategy: Mock, expected: DataFrame
     ) -> None:
