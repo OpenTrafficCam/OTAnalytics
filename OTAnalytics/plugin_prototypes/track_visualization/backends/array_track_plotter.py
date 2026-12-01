@@ -19,16 +19,13 @@ from OTAnalytics.plugin_prototypes.track_visualization.backends.scene_builder im
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     DPI,
     LINEWIDTH_TRACK,
+    START_END_MARKER_AREA,
     TRACK_END_SYMBOL,
     TRACK_START_SYMBOL,
     TrackImageFactory,
     TrackPlotter,
     TrackPlotterFactory,
 )
-
-"""Marker area of the start and end points in points², as passed to matplotlib's
-scatter by `TrackStartEndPointPlotter`."""
-START_END_MARKER_AREA = 15
 
 
 class ArrayTrackPlotter(TrackPlotter):
@@ -71,9 +68,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
 
     Sizes given in points, as used by matplotlib, are converted into pixels with the
     resolution of the matplotlib plotters, so that all backends look alike.
-
-    The plotters never draw a legend: the ui shows it outside of the image.
-    `enable_legend` is therefore ignored.
     """
 
     def __init__(
@@ -87,7 +81,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._create(
             data_provider,
@@ -103,7 +96,6 @@ class ArrayTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._create(
             data_provider,
