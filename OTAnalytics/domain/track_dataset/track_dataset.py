@@ -150,6 +150,21 @@ def concat(
     return result
 
 
+def is_open_window(start: datetime | None, end: datetime | None) -> bool:
+    """Check whether the window [start, end] is open on both sides.
+
+    Every track overlaps such a window, so it selects all tracks.
+
+    Args:
+        start (datetime | None): inclusive start of the window, `None` if open.
+        end (datetime | None): inclusive end of the window, `None` if open.
+
+    Returns:
+        bool: whether neither bound is given.
+    """
+    return start is None and end is None
+
+
 def overlaps_window(track: Track, start: datetime | None, end: datetime | None) -> bool:
     """Check whether the time span of the track overlaps the window [start, end].
 
@@ -161,6 +176,8 @@ def overlaps_window(track: Track, start: datetime | None, end: datetime | None) 
     Returns:
         bool: whether the track overlaps the window.
     """
+    if is_open_window(start, end):
+        return True
     occurrences = [detection.occurrence for detection in track.detections]
     starts_in_time = end is None or min(occurrences) <= end
     ends_in_time = start is None or max(occurrences) >= start
@@ -169,6 +186,35 @@ def overlaps_window(track: Track, start: datetime | None, end: datetime | None) 
 
 class IncompatibleGeoreferenceMetadataError(Exception):
     """Raised when merging datasets with incompatible georeference metadata."""
+
+
+def common_georeference_metadata(
+    metadata: Sequence[GeoreferenceMetadata | None],
+) -> GeoreferenceMetadata | None:
+    """Georeference metadata shared by all tracks to be merged.
+
+    Tracks are only merged if all of them carry the same georeference metadata,
+    or none of them carries any.
+
+    Args:
+        metadata (Sequence[GeoreferenceMetadata | None]): the georeference
+            metadata of each part to merge, at least one.
+
+    Returns:
+        GeoreferenceMetadata | None: the metadata all parts share.
+
+    Raises:
+        IncompatibleGeoreferenceMetadataError: If the parts carry different
+            georeference metadata, or only some of them carry any.
+    """
+    expected = metadata[0]
+    for actual in metadata[1:]:
+        if actual != expected:
+            raise IncompatibleGeoreferenceMetadataError(
+                "Cannot merge tracks with different georeference metadata: "
+                f"expected {expected!r}, got {actual!r}"
+            )
+    return expected
 
 
 class TrackDataset(ABC):
