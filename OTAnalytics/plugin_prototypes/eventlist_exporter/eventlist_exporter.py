@@ -38,6 +38,7 @@ from OTAnalytics.application.use_cases.export_events import (
 )
 from OTAnalytics.domain.event import Event
 from OTAnalytics.domain.section import Section
+from OTAnalytics.helpers.polars_csv import write_csv
 from OTAnalytics.plugin_parser.otvision_parser import OtEventListParser
 
 EXTENSION_CSV = "csv"
@@ -377,8 +378,7 @@ class EventListCSVExporter(EventListExporter):
         export_specification: EventExportSpecification,
     ) -> None:
         append = export_specification.export_mode.is_subsequent_write()
-        with open(save_file_path, "ab" if append else "wb") as file:
-            df_events.write_csv(file, include_header=not append)
+        write_csv(df_events, save_file_path, append)
 
     def get_extension(self) -> str:
         return f".{EXTENSION_CSV}"
