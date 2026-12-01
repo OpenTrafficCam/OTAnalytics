@@ -6,6 +6,7 @@ import polars as pl
 import pytest
 
 from OTAnalytics.domain import track
+from OTAnalytics.domain.event import ImproperFormattedFilename
 from OTAnalytics.domain.geometry import (
     Coordinate,
     DirectionVector2D,
@@ -1260,6 +1261,7 @@ class TestPolarsTrackDatasetAddAllGeoNullPadding:
 GEO_X_VALUES = [449250.0, 449260.0, 449270.0]
 GEO_Y_VALUES = [5855000.0, 5855010.0, 5855020.0]
 VIDEO_NAME_VALUE = "myhostname_something.mp4"
+VIDEO_NAME_WITHOUT_HOSTNAME = "nohostname.mp4"
 INPUT_FILE_VALUE = "myhostname_something.ottrk"
 
 
@@ -1551,7 +1553,9 @@ class TestSceneEvents:
 
 
 def _build_area_track(
-    track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY, xs: list[float]
+    track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+    xs: list[float],
+    video_name: str = VIDEO_NAME_VALUE,
 ) -> PolarsTrackDataset:
     size = len(xs)
     data: dict = {
@@ -1569,7 +1573,7 @@ def _build_area_track(
             for index in range(size)
         ],
         track.INTERPOLATED_DETECTION: [False] * size,
-        track.VIDEO_NAME: [VIDEO_NAME_VALUE] * size,
+        track.VIDEO_NAME: [video_name] * size,
         track.INPUT_FILE: [INPUT_FILE_VALUE] * size,
         track.ORIGINAL_TRACK_ID: ["1"] * size,
         ottrk_dataformat.FIRST: [index == 0 for index in range(size)],
@@ -2034,3 +2038,25 @@ def dataset_has_complete_geo_values(dataset: PolarsTrackDataset) -> bool:
         if df[col].is_null().any():
             return False
     return True
+
+
+class TestHostnameOfEvents:
+    def test_scene_events_require_a_hostname_in_the_video_name(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(
+            track_geometry_factory, [0, 10], video_name=VIDEO_NAME_WITHOUT_HOSTNAME
+        )
+
+        with pytest.raises(ImproperFormattedFilename, match="Hostname is missing"):
+            target.scene_events()
+
+    def test_area_events_require_a_hostname_in_the_video_name(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(
+            track_geometry_factory, [0, 20], video_name=VIDEO_NAME_WITHOUT_HOSTNAME
+        )
+
+        with pytest.raises(ImproperFormattedFilename, match="Hostname is missing"):
+            target.area_events([_area()], RelativeOffsetCoordinate(0, 0))

@@ -8,6 +8,7 @@ from OTAnalytics.domain.event import (
     Event,
     EventDataset,
     EventDatasetFactory,
+    ImproperFormattedFilename,
     SectionIdSet,
 )
 from OTAnalytics.domain.geometry import (
@@ -432,7 +433,7 @@ def create_area_events(
             ),
         )
     )
-    return pl.concat([starts_inside, changes])
+    return _validate_hostnames(pl.concat([starts_inside, changes]))
 
 
 def _area_event_columns(
@@ -442,24 +443,59 @@ def _area_event_columns(
     y: pl.Expr,
     direction: list[pl.Expr],
 ) -> list[pl.Expr]:
+    return _event_columns(
+        video_name=track.VIDEO_NAME,
+        occurrence=track.OCCURRENCE,
+        frame=track.FRAME,
+        section_id=pl.lit(section_id.id),
+        event_type=event_type,
+        x=x,
+        y=y,
+        direction=direction,
+    )
+
+
+def _event_columns(
+    video_name: str,
+    occurrence: str,
+    frame: str,
+    section_id: pl.Expr,
+    event_type: pl.Expr,
+    x: pl.Expr,
+    y: pl.Expr,
+    direction: list[pl.Expr],
+) -> list[pl.Expr]:
+    """Project track columns onto the event schema. The event happens exactly at
+    the given detection, so occurrence and coordinate are not interpolated."""
     return [
         pl.col(track.TRACK_ID).alias(event.ROAD_USER_ID),
         pl.col(track.TRACK_CLASSIFICATION).alias(event.ROAD_USER_TYPE),
-        pl.col(track.VIDEO_NAME)
-        .str.extract(event.FILE_NAME_PATTERN)
-        .alias(event.HOSTNAME),
-        pl.col(track.OCCURRENCE).alias(event.OCCURRENCE),
-        pl.col(track.FRAME).cast(pl.Int64).alias(event.FRAME_NUMBER),
-        pl.lit(section_id.id).alias(event.SECTION_ID),
+        pl.col(video_name).str.extract(event.FILE_NAME_PATTERN).alias(event.HOSTNAME),
+        pl.col(occurrence).alias(event.OCCURRENCE),
+        pl.col(frame).cast(pl.Int64).alias(event.FRAME_NUMBER),
+        section_id.cast(pl.String).alias(event.SECTION_ID),
         x.cast(pl.Float64).alias(EVENT_COORDINATE_X),
         y.cast(pl.Float64).alias(EVENT_COORDINATE_Y),
         event_type.alias(event.EVENT_TYPE),
         *direction,
-        pl.col(track.VIDEO_NAME).alias(event.VIDEO_NAME),
-        pl.col(track.OCCURRENCE).alias(event.INTERPOLATED_OCCURRENCE),
+        pl.col(video_name).alias(event.VIDEO_NAME),
+        pl.col(occurrence).alias(event.INTERPOLATED_OCCURRENCE),
         x.cast(pl.Float64).alias(INTERPOLATED_EVENT_COORDINATE_X),
         y.cast(pl.Float64).alias(INTERPOLATED_EVENT_COORDINATE_Y),
     ]
+
+
+def _validate_hostnames(events: pl.DataFrame) -> pl.DataFrame:
+    """Raise like EventBuilder.extract_hostname if a video name has no hostname.
+
+    Raises:
+        ImproperFormattedFilename: if the hostname of a video name is missing.
+    """
+    missing = events.filter(pl.col(event.HOSTNAME).is_null())
+    if not missing.is_empty():
+        name = missing.get_column(event.VIDEO_NAME)[0]
+        raise ImproperFormattedFilename(f"Could not parse {name}. Hostname is missing.")
+    return events
 
 
 def create_scene_events(segments: pl.DataFrame, event_type: EventType) -> pl.DataFrame:
@@ -485,24 +521,18 @@ def create_scene_events(segments: pl.DataFrame, event_type: EventType) -> pl.Dat
             END_GEO_X,
             END_GEO_Y,
         )
-    columns = [
-        pl.col(track.TRACK_ID).alias(event.ROAD_USER_ID),
-        pl.col(track.TRACK_CLASSIFICATION).alias(event.ROAD_USER_TYPE),
-        pl.col(video_name).str.extract(event.FILE_NAME_PATTERN).alias(event.HOSTNAME),
-        pl.col(occurrence).alias(event.OCCURRENCE),
-        pl.col(frame).cast(pl.Int64).alias(event.FRAME_NUMBER),
-        pl.lit(None, dtype=pl.String).alias(event.SECTION_ID),
-        pl.col(x).alias(EVENT_COORDINATE_X),
-        pl.col(y).alias(EVENT_COORDINATE_Y),
-        pl.lit(event_type.value).alias(event.EVENT_TYPE),
-        *normalized_direction(
+    columns = _event_columns(
+        video_name=video_name,
+        occurrence=occurrence,
+        frame=frame,
+        section_id=pl.lit(None),
+        event_type=pl.lit(event_type.value),
+        x=pl.col(x),
+        y=pl.col(y),
+        direction=normalized_direction(
             pl.col(START_X), pl.col(START_Y), pl.col(END_X), pl.col(END_Y)
         ),
-        pl.col(video_name).alias(event.VIDEO_NAME),
-        pl.col(occurrence).alias(event.INTERPOLATED_OCCURRENCE),
-        pl.col(x).alias(INTERPOLATED_EVENT_COORDINATE_X),
-        pl.col(y).alias(INTERPOLATED_EVENT_COORDINATE_Y),
-    ]
+    )
     if geo_x in segments.columns and geo_y in segments.columns:
         columns += [pl.col(geo_x).alias(event.GEO_X), pl.col(geo_y).alias(event.GEO_Y)]
-    return segments.select(columns)
+    return _validate_hostnames(segments.select(columns))
