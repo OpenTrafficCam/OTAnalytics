@@ -89,6 +89,18 @@ class TestDomainTrackDatasetCsvWriter:
         assert result[track.OCCURRENCE][0] == "2023-01-01 00:00:00.050000+00:00"
         assert result[track.INTERPOLATED_DETECTION][0] == "True"
 
+    def test_write_missing_numbers_as_empty_cells(self, output_file_csv: Path) -> None:
+        given = create_given(output_file_csv)
+        given.detection_mock.to_dict.return_value |= {track.CONFIDENCE: float("nan")}
+        target = create_target()
+
+        target.write(given.dataset, given.output_path, append=False)
+
+        with open(given.output_path) as file:
+            header, row = file.read().splitlines()
+        confidence = header.split(",").index(track.CONFIDENCE)
+        assert row.split(",")[confidence] == ""
+
 
 @dataclass
 class GivenDomain:
