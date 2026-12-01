@@ -1,5 +1,7 @@
+import re
+from collections.abc import Callable
 from datetime import datetime
-from typing import Callable, Optional, Self, Sequence
+from typing import Optional, Self, Sequence
 
 from nicegui import ui
 
@@ -21,12 +23,32 @@ MARKER_START_TIME = "marker-start-time"
 MARKER_VISUALIZATION_LAYERS_ALL = "marker-visualization-layers-all"
 MARKER_VISUALIZATION_LAYERS = "marker-visualization-layers"
 MARKER_UPDATE_FLOW_HIGHLIGHTING = "marker-update-flow-highlighting"
+MARKER_PART_SEPARATOR = "--"
+_NON_WORD_CHARACTERS = re.compile(r"[\W_]+")
+
+
+def _marker_part(name: str) -> str:
+    """Encode a name as lower-case words joined by single hyphens.
+
+    The result never contains the marker part separator, so the parts of a marker
+    stay distinguishable.
+    """
+    return _NON_WORD_CHARACTERS.sub("-", name.lower()).strip("-")
 
 
 def layer_marker(group_name: str, layer_name: str) -> str:
-    """Test marker of the checkbox of a layer, unique across the layer groups."""
-    words = f"{group_name} {layer_name}".lower().split()
-    return "-".join([MARKER_VISUALIZATION_LAYERS, *words])
+    """Test marker of the checkbox of a layer, unique across the layer groups.
+
+    The group and the layer name are encoded independently, so a layer 'track
+    points' in group 'Show' does not collide with layer 'points' in 'Show track'.
+    """
+    return MARKER_PART_SEPARATOR.join(
+        [
+            MARKER_VISUALIZATION_LAYERS,
+            _marker_part(group_name),
+            _marker_part(layer_name),
+        ]
+    )
 
 
 class LayersForm(AbstractFrameTrackPlotting):
