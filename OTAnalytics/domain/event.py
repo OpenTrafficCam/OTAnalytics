@@ -31,6 +31,12 @@ DATE_FORMAT: str = "%Y-%m-%d %H:%M:%S.%f"
 FILE_NAME_PATTERN = r"(?P<hostname>[A-Za-z0-9]+)_.*\..*"
 
 
+class ImproperFormattedFilename(Exception):
+    """This exception indicates an improper formatted file name."""
+
+    pass
+
+
 @dataclass(frozen=True, kw_only=True)
 class Event(DataclassValidation):
     """A traffic event triggered by some traffic event holding all necessary
@@ -259,6 +265,13 @@ class EventDatasetFactory(ABC):
     def from_events(self, events: Iterable[Event]) -> EventDataset:
         raise NotImplementedError
 
+    def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
+        """Return the union of all datasets without duplicates."""
+        merged = self.empty()
+        for dataset in datasets:
+            merged = merged.add_all(dataset)
+        return merged
+
 
 @dataclass
 class EventRepositoryEvent:
@@ -313,7 +326,7 @@ class EventRepository:
 
     def _notify_added(self, added: EventDataset) -> None:
         if self._notify_once_depth == 0:
-            self._notify(
+            self._subject.notify(
                 EventRepositoryEvent(added, self._event_dataset_factory.empty())
             )
         elif self._pending_added is None:
@@ -330,9 +343,10 @@ class EventRepository:
             EventRepositoryEvent(added, self._event_dataset_factory.empty())
         )
 
-    def _notify(self, event: EventRepositoryEvent) -> None:
-        self._notify_pending_added()
-        self._subject.notify(event)
+    def _notify_removed(self, removed: EventDataset) -> None:
+        self._subject.notify(
+            EventRepositoryEvent(self._event_dataset_factory.empty(), removed)
+        )
 
     def add(self, event: Event) -> None:
         """Add an event to the repository."""
@@ -362,26 +376,25 @@ class EventRepository:
         """Clear the repository and notify observers only if it was filled."""
         if self._events.is_empty() and not self._intersected_sections:
             return
+        # Observers of pending additions must see the events before they are gone.
+        self._notify_pending_added()
         removed = self._events
         self._events = self._event_dataset_factory.empty()
         self._intersected_sections = set()
-        self._notify(EventRepositoryEvent(self._event_dataset_factory.empty(), removed))
+        self._notify_removed(removed)
 
     def remove(self, sections: list[SectionId]) -> None:
         """Remove the events of the given sections."""
         if not self._intersected_sections:
             return
+        self._notify_pending_added()
         if not sections:
-            self._notify_nothing_removed()
+            self._notify_removed(self._event_dataset_factory.empty())
             return
         removed = self._events.filter(sections=sections)
         self._events = self._events.remove(sections=sections)
         self._intersected_sections.difference_update(sections)
-        self._notify(EventRepositoryEvent(self._event_dataset_factory.empty(), removed))
-
-    def _notify_nothing_removed(self) -> None:
-        empty = self._event_dataset_factory.empty
-        self._notify(EventRepositoryEvent(empty(), empty()))
+        self._notify_removed(removed)
 
     def is_empty(self) -> bool:
         """Whether no section is intersected."""
@@ -426,9 +439,10 @@ class EventRepository:
     def remove_events_by_road_user_ids(self, road_user_ids: Iterable[TrackId]) -> None:
         """Remove the events of the given road users and notify observers."""
         ids = [road_user_id.id for road_user_id in road_user_ids]
+        self._notify_pending_added()
         if not ids:
-            self._notify_nothing_removed()
+            self._notify_removed(self._event_dataset_factory.empty())
             return
         removed = self._events.filter(road_user_ids=ids)
         self._events = self._events.remove(road_user_ids=ids)
-        self._notify(EventRepositoryEvent(self._event_dataset_factory.empty(), removed))
+        self._notify_removed(removed)

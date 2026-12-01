@@ -26,9 +26,7 @@ from OTAnalytics.application.analysis.traffic_counting_specification import (
 )
 from OTAnalytics.application.export_formats.export_mode import OVERWRITE
 from OTAnalytics.application.state import TracksMetadata
-from OTAnalytics.plugin_parser.export import count_dict_to_dataframe
-
-DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+from OTAnalytics.plugin_parser.export import DATE_TIME_FORMAT, count_dict_to_dataframe
 
 BAR_WIDTH_RATIO = 0.6
 DPI = 100
@@ -410,7 +408,8 @@ class FlowAndClassOverTimeCountPlotter(MatplotlibCountPlotter, ABC):
             return dataframe
 
         dataframe = dataframe.sort(
-            pl.col(LEVEL_START_TIME).str.to_datetime(DATE_FORMAT), maintain_order=True
+            pl.col(LEVEL_START_TIME).str.to_datetime(DATE_TIME_FORMAT),
+            maintain_order=True,
         )
 
         # Build full combination (flow x start time x classification)

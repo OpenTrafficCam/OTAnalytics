@@ -1,6 +1,8 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Callable
+from unittest.mock import patch
 
+import polars as pl
 import pytest
 
 from OTAnalytics.domain.otc_classes import OtcClasses
@@ -156,6 +158,21 @@ class TestTrackIdsOverlapping:
 
         assert ids_of(result) == {car_track.id.id, pedestrian_track.id.id}
 
+    def test_open_window_restricts_to_given_track_ids(
+        self,
+        create_dataset: DatasetFactory,
+        create_ids: TrackIdSetFactory,
+        car_track: Track,
+        pedestrian_track: Track,
+    ) -> None:
+        dataset = create_dataset([car_track, pedestrian_track])
+
+        result = dataset.track_ids_overlapping(
+            None, None, create_ids({car_track.id, TrackId("not-existing")})
+        )
+
+        assert ids_of(result) == {car_track.id.id}
+
     def test_restricts_to_given_track_ids(
         self,
         create_dataset: DatasetFactory,
@@ -194,3 +211,19 @@ def test_filter_by_class_dataset_applies_its_filter(
     result = dataset.track_ids_overlapping(SECOND_0, SECOND_4)
 
     assert ids_of(result) == {car_track.id.id}
+
+
+def test_polars_open_window_skips_aggregating_detections(
+    car_track: Track, pedestrian_track: Track
+) -> None:
+    """Without bounds every track overlaps, so its detections need no group-by."""
+    dataset = PolarsTrackDataset.from_list(
+        [car_track, pedestrian_track], PolarsTrackGeometryDataset.from_track_dataset
+    )
+
+    with patch.object(
+        pl.DataFrame, "group_by", side_effect=AssertionError("group_by called")
+    ):
+        result = dataset.track_ids_overlapping(None, None)
+
+    assert ids_of(result) == {car_track.id.id, pedestrian_track.id.id}

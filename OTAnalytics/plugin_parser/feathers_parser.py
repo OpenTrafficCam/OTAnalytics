@@ -5,6 +5,7 @@ This module provides a TrackParser implementation that reads track data from
 feather files and their accompanying metadata JSON files to create TrackParseResult.
 """
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -28,8 +29,8 @@ from OTAnalytics.domain import track
 from OTAnalytics.domain.georeference import GeoreferenceMetadata, geo_to_pixel_transform
 from OTAnalytics.domain.orthophoto import MissingGeoCoordinatesCrs, MixedTrackFiles
 from OTAnalytics.domain.track_dataset.track_dataset import (
-    IncompatibleGeoreferenceMetadataError,
     TrackDataset,
+    common_georeference_metadata,
 )
 from OTAnalytics.domain.video import VideoMetadata
 from OTAnalytics.plugin_datastore.polars_track_store import (
@@ -95,12 +96,37 @@ def place_on_orthophoto(
     )
 
 
+_conversion_locks: dict[Path, threading.Lock] = {}
+_conversion_locks_guard = threading.Lock()
+
+
+def _conversion_lock(feather_file: Path) -> threading.Lock:
+    """Lock guarding the conversion into the given feather cache.
+
+    One lock per cache path, so that files converted into different caches do
+    not wait for each other.
+    """
+    with _conversion_locks_guard:
+        return _conversion_locks.setdefault(feather_file.resolve(), threading.Lock())
+
+
 def use_feather_file(file: Path) -> Path:
+    """Feather file to read for the given track file.
+
+    An ottrk file is converted into a feather file and its metadata next to it,
+    unless that cache exists already. Track files are read in parallel and may
+    list one ottrk file twice, so checking for the cache and writing both of its
+    files happen under one lock per cache. Otherwise two workers could write the
+    same cache, or one could read the feather file before the other wrote its
+    metadata.
+    """
     if not file.suffix.lower() == FEATHER_FILETYPE:
         if file.suffix.lower() == ".ottrk":
-            if not file.with_suffix(FEATHER_FILETYPE).exists():
-                convert_ottrk_to_feather(file)
-            return file.with_suffix(FEATHER_FILETYPE)
+            feather_file = file.with_suffix(FEATHER_FILETYPE)
+            with _conversion_lock(feather_file):
+                if not feather_file.exists():
+                    convert_ottrk_to_feather(file)
+            return feather_file
         else:
             raise ValueError(
                 f"Input file must have {FEATHER_FILETYPE} or .ottrk extension: {file}"
@@ -180,7 +206,9 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
         contents = self._read_all(files)
         geo_only_per_file = [content.is_geo_only for content in contents]
         _refuse_mixed_batch(geo_only_per_file)
-        georeference_metadata = _common_georeference_metadata(contents)
+        georeference_metadata = common_georeference_metadata(
+            [content.georeference_metadata for content in contents]
+        )
         data = concat_track_dataframes([content.data for content in contents])
         return TracksParseResult(
             self._create_tracks(data, georeference_metadata),
@@ -314,25 +342,6 @@ class FeatherContent:
     georeference_metadata: Optional[GeoreferenceMetadata]
     geo_coordinates_crs: Optional[str]
     is_geo_only: bool
-
-
-def _common_georeference_metadata(
-    contents: list[FeatherContent],
-) -> Optional[GeoreferenceMetadata]:
-    """Georeference metadata shared by all files.
-
-    Raises:
-        IncompatibleGeoreferenceMetadataError: If the files carry different
-            georeference metadata, or only some of them carry any.
-    """
-    expected = contents[0].georeference_metadata
-    for content in contents[1:]:
-        if content.georeference_metadata != expected:
-            raise IncompatibleGeoreferenceMetadataError(
-                "Cannot merge track files with different georeference metadata: "
-                f"expected {expected!r}, got {content.georeference_metadata!r}"
-            )
-    return expected
 
 
 def _refuse_mixed_batch(geo_only_per_file: list[bool]) -> None:

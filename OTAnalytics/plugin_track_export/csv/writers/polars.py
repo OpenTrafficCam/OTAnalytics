@@ -4,6 +4,7 @@ from typing import cast
 import polars as pl
 
 from OTAnalytics.domain import track
+from OTAnalytics.helpers.polars_csv import write_csv
 from OTAnalytics.plugin_datastore.polars_track_store import (
     PolarsDataFrameProvider,
     drop_row_id,
@@ -38,6 +39,4 @@ class PolarsTrackDatasetCsvWriter:
         polars_dataset = cast(PolarsDataFrameProvider, dataset)
         df = drop_row_id(polars_dataset.get_data())
         df = set_column_order_polars(df)
-        write_mode = "ab" if append else "wb"
-        with open(output_path, write_mode) as f:
-            df.write_csv(f, include_header=not append)
+        write_csv(df, output_path, append)
