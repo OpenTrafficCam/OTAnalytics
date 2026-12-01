@@ -579,6 +579,10 @@ class OTAnalyticsBulkCli(OTAnalyticsCli):
 
         Adding the tracks of each file on its own would merge them with all tracks
         added before, which grows quadratically with the number of files.
+
+        The parser reports nothing until all files are parsed, so the files are
+        completed afterwards. The start and end of parsing are logged as well,
+        because progressbars that only decorate a sequence show nothing here.
         """
         track_files = []
         async for track_file in input_source.produce():
@@ -586,13 +590,17 @@ class OTAnalyticsBulkCli(OTAnalyticsCli):
         if not track_files:
             return
 
+        logger().info(f"Parsing {len(track_files)} track files ...")
         progress = self._progressbar.start(
             PARSING_DESCRIPTION, PARSING_UNIT, len(track_files)
         )
         try:
             parse_result = self._track_parser.parse_files(track_files)
+            for track_file in track_files:
+                progress.complete(track_file.name)
         finally:
             progress.close()
+        logger().info(f"Parsed {len(track_files)} track files.")
         self._add_all_tracks(parse_result.tracks)
         for detection_metadata in parse_result.detections_metadata:
             self._tracks_metadata.update_detection_classes(
