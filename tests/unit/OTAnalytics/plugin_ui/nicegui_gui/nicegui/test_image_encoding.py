@@ -15,6 +15,9 @@ WIDTH = 64
 HEIGHT = 48
 """JPEG is lossy. Smooth gradients survive it with small deviations only."""
 JPEG_TOLERANCE = 8
+LINE_ROW = HEIGHT // 2
+RED = (255, 0, 0)
+GRAY = (128, 128, 128)
 
 
 def gradient(mode: str) -> Image.Image:
@@ -69,6 +72,32 @@ class TestToDataUrl:
         decoded = numpy.asarray(decode(data_url).convert("RGB"), dtype=int)
         expected = (white * 128 + otc_green() * 127) / 255
         assert numpy.abs(decoded - expected).max() <= JPEG_TOLERANCE
+
+    def test_thin_colored_line_keeps_its_color(self) -> None:
+        """Thin track lines must neither change their color nor bleed into the
+        background, which chroma subsampling would cause."""
+        pixels = numpy.full((HEIGHT, WIDTH, 3), GRAY, numpy.uint8)
+        pixels[LINE_ROW, :] = RED
+
+        decoded = numpy.asarray(
+            decode(to_data_url(Image.fromarray(pixels))).convert("RGB"), dtype=int
+        )
+
+        columns = slice(JPEG_TOLERANCE, WIDTH - JPEG_TOLERANCE)
+        line = decoded[LINE_ROW, columns]
+        neighbors = decoded[[LINE_ROW - 1, LINE_ROW + 1], columns]
+        assert numpy.abs(line - RED).max() <= JPEG_TOLERANCE
+        assert numpy.abs(neighbors - GRAY).max() <= JPEG_TOLERANCE
+
+    def test_full_chroma_resolution(self) -> None:
+        decoded = decode(to_data_url(gradient("RGB")))
+
+        # JpegImageFile.layer holds the sampling factors of each color component.
+        sampling = [
+            (horizontal, vertical)
+            for _, horizontal, vertical, _ in getattr(decoded, "layer")
+        ]
+        assert sampling == [(1, 1)] * 3
 
 
 def otc_green() -> numpy.ndarray:
