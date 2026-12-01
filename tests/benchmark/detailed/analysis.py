@@ -55,21 +55,40 @@ ENCODE_IMAGE = "encode.to_data_url"
 """Encoding of versions sending PIL images to NiceGUI, which encodes them as PNG."""
 ENCODE_IMAGE_WITH_NICEGUI = "encode.pil_to_base64"
 
+ACTION_TRACKS_INTERSECTING = "tracks: intersecting sections"
+ACTION_TRACKS_NOT_INTERSECTING = "tracks: not intersecting sections"
+ACTION_TRACKS_ASSIGNED = "tracks: assigned to flows"
+ACTION_TRACKS_NOT_ASSIGNED = "tracks: not assigned to flows"
+ACTION_POINTS_ALL = "start and end points: all"
+ACTION_POINTS_INTERSECTING = "start and end points: intersecting sections"
+ACTION_POINTS_NOT_INTERSECTING = "start and end points: not intersecting sections"
+ACTION_POINTS_ASSIGNED = "start and end points: assigned to flows"
+ACTION_POINTS_NOT_ASSIGNED = "start and end points: not assigned to flows"
+"""Bounding boxes of the current frame. They are shown after applying the date
+filter, without it the current frame shows no detections."""
+ACTION_BOUNDING_BOXES = "bounding boxes"
+ACTION_DATE_FILTER_APPLY = "date filter: apply"
+ACTION_DATE_FILTER_NEXT = "date filter: next window"
+
+"""Actions showing a further layer, in the order the scenario performs them."""
+LAYER_ACTIONS = (
+    ACTION_TRACKS_INTERSECTING,
+    ACTION_TRACKS_NOT_INTERSECTING,
+    ACTION_TRACKS_ASSIGNED,
+    ACTION_TRACKS_NOT_ASSIGNED,
+    ACTION_POINTS_ALL,
+    ACTION_POINTS_INTERSECTING,
+    ACTION_POINTS_NOT_INTERSECTING,
+    ACTION_POINTS_ASSIGNED,
+    ACTION_POINTS_NOT_ASSIGNED,
+)
 """Further layers and the date filter, measured after the first plot of all tracks.
 Each is measured from clicking it until the browser shows the changed image."""
 ACTIONS = (
-    "tracks: intersecting sections",
-    "tracks: not intersecting sections",
-    "tracks: assigned to flows",
-    "tracks: not assigned to flows",
-    "start and end points: all",
-    "start and end points: intersecting sections",
-    "start and end points: not intersecting sections",
-    "start and end points: assigned to flows",
-    "start and end points: not assigned to flows",
-    "bounding boxes",
-    "date filter: apply",
-    "date filter: next window",
+    *LAYER_ACTIONS,
+    ACTION_BOUNDING_BOXES,
+    ACTION_DATE_FILTER_APPLY,
+    ACTION_DATE_FILTER_NEXT,
 )
 
 
