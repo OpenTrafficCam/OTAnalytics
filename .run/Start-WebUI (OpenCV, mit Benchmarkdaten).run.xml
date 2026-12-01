@@ -5,7 +5,6 @@
     <option name="INTERPRETER_OPTIONS" value="" />
     <option name="PARENT_ENVS" value="true" />
     <envs>
-      <env name="OTA_PLOT_BACKEND" value="opencv" />
       <env name="PYTHONUNBUFFERED" value="1" />
     </envs>
     <option name="SDK_HOME" value="" />
@@ -16,8 +15,8 @@
     <option name="DEBUG_JUST_MY_CODE" value="true" />
     <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
     <option name="RUN_TOOL" value="" />
-    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/OTAnalytics/__main__.py" />
-    <option name="PARAMETERS" value="--webui --show-svz --config &quot;../../../data/OTCamera-Testdaten/OTCamera19_FR20_2023-05-24.otconfig&quot;" />
+    <option name="SCRIPT_NAME" value="$PROJECT_DIR$/scripts/start_webui_with_benchmark_data.py" />
+    <option name="PARAMETERS" value="opencv" />
     <option name="SHOW_COMMAND_LINE" value="false" />
     <option name="EMULATE_TERMINAL" value="false" />
     <option name="MODULE_MODE" value="false" />

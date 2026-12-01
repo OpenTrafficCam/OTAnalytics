@@ -64,6 +64,8 @@ PREVIOUS_Y = "previous_y"
 LINEWIDTH_TRACK = 0.6
 TRACK_START_SYMBOL = ">"
 TRACK_END_SYMBOL = "s"
+START_END_MARKER_AREA = 15
+"""Area of the track start and end markers in points²."""
 
 
 class EventToFlowResolver:
@@ -570,47 +572,6 @@ class TrackGeometryPlotter(MatplotlibPlotterImplementation):
         self,
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
-        enable_legend: bool,
-        alpha: float = 0.5,
-    ) -> None:
-        self._data_provider = data_provider
-        self._color_palette_provider = color_palette_provider
-        self._enable_legend = enable_legend
-        self._alpha = alpha
-
-    def plot(self, axes: Axes) -> None:
-        data = self._data_provider.get_data()
-        if not data.is_empty():
-            self._plot_dataframe(data, axes)
-
-    def _plot_dataframe(self, track_df: DataFrame, axes: Axes) -> None:
-        """
-        Plot given tracks on the given axes with the given transparency (alpha)
-
-        Args:
-            track_df (DataFrame): tracks to plot
-            axes (Axes): axes to plot on
-        """
-        plot_track_lines(
-            track_df, axes, self._color_palette_provider.get(), self._alpha
-        )
-        if self._enable_legend:
-            legend = axes.legend(loc="upper right")
-            legend.set_alpha(1)
-        else:
-            # Somehow enabling a legend from previous call to this method persists.
-            # Need to manually remove it, if legend exists.
-            if existing_legend := axes.legend_:
-                existing_legend.remove()
-
-
-class NonLegendTrackGeometryPlotter(MatplotlibPlotterImplementation):
-    """Plot geometry of tracks."""
-
-    def __init__(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
         alpha: float = 0.5,
     ) -> None:
         self._data_provider = data_provider
@@ -641,7 +602,7 @@ def scatter(data: DataFrame, axes: Axes, marker: str) -> None:
         data.get_column(track.Y).to_numpy(),
         c=data.get_column(COLOR).to_list(),
         marker=marker,
-        s=15,
+        s=START_END_MARKER_AREA,
     )
 
 
@@ -652,12 +613,10 @@ class TrackStartEndPointPlotter(MatplotlibPlotterImplementation):
         self,
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
-        enable_legend: bool,
         alpha: float = 0.5,
     ) -> None:
         self._data_provider = data_provider
         self._color_palette_provider = color_palette_provider
-        self._enable_legend = enable_legend
         self._alpha = alpha
 
     def plot(self, axes: Axes) -> None:
@@ -984,7 +943,6 @@ class TrackPlotterFactory(ABC):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         """Plotter drawing each track as a line, like `TrackGeometryPlotter`."""
         raise NotImplementedError
@@ -995,7 +953,6 @@ class TrackPlotterFactory(ABC):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         """Plotter drawing start and end of each track, like
         `TrackStartEndPointPlotter`."""
@@ -1042,34 +999,25 @@ class MatplotlibTrackPlotterFactory(TrackPlotterFactory):
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
-        implementation: MatplotlibPlotterImplementation
-        if enable_legend:
-            implementation = TrackGeometryPlotter(
+        return self._wrap(
+            TrackGeometryPlotter(
                 data_provider,
                 color_palette_provider,
                 alpha=alpha,
-                enable_legend=enable_legend,
             )
-        else:
-            implementation = NonLegendTrackGeometryPlotter(
-                data_provider, color_palette_provider, alpha=alpha
-            )
-        return self._wrap(implementation)
+        )
 
     def create_track_start_end_point_plotter(
         self,
         data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> TrackPlotter:
         return self._wrap(
             TrackStartEndPointPlotter(
                 data_provider,
                 color_palette_provider,
-                enable_legend=enable_legend,
                 alpha=alpha,
             )
         )
