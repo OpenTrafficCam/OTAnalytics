@@ -19,16 +19,13 @@ from OTAnalytics.plugin_prototypes.track_visualization.backends.scene_builder im
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     DPI,
     LINEWIDTH_TRACK,
+    START_END_MARKER_AREA,
     TRACK_END_SYMBOL,
     TRACK_START_SYMBOL,
     TrackImageFactory,
     TrackPlotter,
     TrackPlotterFactory,
 )
-
-"""Marker area of the start and end points in points², as passed to matplotlib's
-scatter by `TrackStartEndPointPlotter`."""
-START_END_MARKER_AREA = 15
 
 
 class ArrayTrackPlotter(TrackPlotter):
