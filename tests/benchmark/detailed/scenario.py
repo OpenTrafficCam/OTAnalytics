@@ -70,6 +70,7 @@ from OTAnalytics.plugin_ui.visualization.visualization import (
     NOT_ASSIGNED_TO_FLOWS,
     NOT_INTERSECTING_SECTIONS,
 )
+from tests.benchmark import otcamera19
 from tests.benchmark.detailed.analysis import (
     ACTION_BOUNDING_BOXES,
     ACTION_DATE_FILTER_APPLY,
@@ -123,7 +124,7 @@ except ImportError:
 REPOSITORY = Path(__file__).parents[3]
 APP_LOG_FILE = "app.log"
 """Project of the benchmark data. Its video, sections and flows are used."""
-PROJECT_TEMPLATE = REPOSITORY / "tests" / "data" / "OTCamera19_FR20_2023-05-24.otconfig"
+PROJECT_TEMPLATE = otcamera19.otconfig_file(otcamera19.DATA_DIRECTORY)
 PROJECT_FILE = "benchmark.otconfig"
 SHOW_TRACKS = "Show tracks"
 SHOW_START_END_POINTS = "Show start and end points"

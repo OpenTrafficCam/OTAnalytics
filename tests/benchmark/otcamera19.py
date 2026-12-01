@@ -8,6 +8,8 @@ the durations in one place lets every benchmark load the same recording interval
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+"""Directory of the test data, the same as the `test_data_dir` fixture."""
+DATA_DIRECTORY = Path(__file__).parents[1] / "data"
 NAME_PREFIX = "OTCamera19_FR20_2023-05-24"
 FILE_TIME_FORMAT = "%H-%M-%S"
 RECORDING_START = datetime(2023, 5, 24, 8, 0, 0, tzinfo=timezone.utc)
@@ -27,6 +29,8 @@ VIDEO_START = RECORDING_START
 VIDEO_DURATION = TRACK_FILE_DURATION
 VIDEO_FILE_NAME = f"{NAME_PREFIX}_{VIDEO_START.strftime(FILE_TIME_FORMAT)}.mp4"
 OTFLOW_FILE_NAME = f"{NAME_PREFIX}.otflow"
+"""Project with the video and all sections and flows of the recording."""
+OTCONFIG_FILE_NAME = f"{NAME_PREFIX}.otconfig"
 
 
 def file_count(duration: timedelta) -> int:
@@ -50,3 +54,7 @@ def video_file(data_dir: Path) -> Path:
 
 def otflow_file(data_dir: Path) -> Path:
     return data_dir / OTFLOW_FILE_NAME
+
+
+def otconfig_file(data_dir: Path) -> Path:
+    return data_dir / OTCONFIG_FILE_NAME

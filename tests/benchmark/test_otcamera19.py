@@ -37,13 +37,20 @@ def test_track_files_rejects_unavailable_counts(count: int) -> None:
         otcamera19.track_files(DATA_DIR, count)
 
 
-def test_video_and_otflow_file() -> None:
+def test_video_otflow_and_otconfig_file() -> None:
     assert otcamera19.video_file(DATA_DIR) == (
         DATA_DIR / "OTCamera19_FR20_2023-05-24_08-00-00.mp4"
     )
     assert otcamera19.otflow_file(DATA_DIR) == (
         DATA_DIR / "OTCamera19_FR20_2023-05-24.otflow"
     )
+    assert otcamera19.otconfig_file(DATA_DIR) == (
+        DATA_DIR / "OTCamera19_FR20_2023-05-24.otconfig"
+    )
+
+
+def test_data_directory() -> None:
+    assert otcamera19.DATA_DIRECTORY == Path(__file__).parents[1] / "data"
 
 
 @pytest.mark.parametrize(
