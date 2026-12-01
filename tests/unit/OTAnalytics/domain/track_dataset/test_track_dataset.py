@@ -1,5 +1,12 @@
+import pytest
+
+from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.track import Track
-from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
+from OTAnalytics.domain.track_dataset.track_dataset import (
+    IncompatibleGeoreferenceMetadataError,
+    TrackDataset,
+    common_georeference_metadata,
+)
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
 from tests.utils.assertions import assert_equal_track_properties
 from tests.utils.builders.track_dataset_provider import (
@@ -65,3 +72,57 @@ def create_track_datasets(tracks: list[Track]) -> list[TrackDataset]:
     return [
         provider.provide(implementation, tracks) for implementation in IMPLEMENTATIONS
     ]
+
+
+GEOREFERENCE = GeoreferenceMetadata(
+    geo_min_x=449199.0,
+    geo_min_y=5699274.0,
+    geo_max_x=449294.0,
+    geo_max_y=5699370.0,
+    birds_eye_view_width=983,
+    birds_eye_view_height=983,
+    padding=20,
+    crs="EPSG:25833",
+)
+OTHER_GEOREFERENCE = GeoreferenceMetadata(
+    geo_min_x=0.0,
+    geo_min_y=0.0,
+    geo_max_x=100.0,
+    geo_max_y=100.0,
+    birds_eye_view_width=100,
+    birds_eye_view_height=100,
+    padding=0,
+    crs="EPSG:25833",
+)
+
+
+class TestCommonGeoreferenceMetadata:
+    @pytest.mark.parametrize(
+        "metadata, expected",
+        [
+            ([None], None),
+            ([None, None], None),
+            ([GEOREFERENCE], GEOREFERENCE),
+            ([GEOREFERENCE, GEOREFERENCE], GEOREFERENCE),
+        ],
+    )
+    def test_returns_the_shared_metadata(
+        self,
+        metadata: list[GeoreferenceMetadata | None],
+        expected: GeoreferenceMetadata | None,
+    ) -> None:
+        assert common_georeference_metadata(metadata) == expected
+
+    @pytest.mark.parametrize(
+        "metadata",
+        [
+            [GEOREFERENCE, OTHER_GEOREFERENCE],
+            [GEOREFERENCE, None],
+            [None, GEOREFERENCE],
+        ],
+    )
+    def test_refuses_different_metadata(
+        self, metadata: list[GeoreferenceMetadata | None]
+    ) -> None:
+        with pytest.raises(IncompatibleGeoreferenceMetadataError):
+            common_georeference_metadata(metadata)

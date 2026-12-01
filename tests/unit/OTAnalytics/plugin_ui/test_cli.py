@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from shutil import copy2, rmtree
@@ -33,7 +34,7 @@ from OTAnalytics.application.config import (
 from OTAnalytics.application.datastore import VideoParser
 from OTAnalytics.application.eventlist import SceneActionDetector
 from OTAnalytics.application.export_formats.export_mode import MERGE, OVERWRITE
-from OTAnalytics.application.logger import DEFAULT_LOG_FILE
+from OTAnalytics.application.logger import DEFAULT_LOG_FILE, LOGGER_NAME
 from OTAnalytics.application.parser.cli_parser import (
     CliArguments,
     CliMode,
@@ -1038,6 +1039,37 @@ class TestOTAnalyticsCli:
             "Parsing track files", "files", len(files)
         )
         progressbar.start.return_value.close.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_bulk_reports_the_parsed_track_files(
+        self,
+        mock_cli_bulk_dependencies: dict[str, Mock],
+        mock_flow_parser: FlowParser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Progressbars that only decorate a sequence show nothing on their own."""
+        files = [Path("first.ottrk"), Path("second.ottrk")]
+        track_parser = mock_cli_bulk_dependencies[self.TRACK_PARSER]
+        track_parser.parse_files.return_value = TracksParseResult(
+            tracks=Mock(spec=TrackDataset),
+            detections_metadata=[],
+            videos_metadata=[],
+            geo_only_per_file=[False, False],
+        )
+        run_config = create_run_config(mock_flow_parser, cli_mode=CliMode.BULK)
+        cli = OTAnalyticsBulkCli(run_config, **mock_cli_bulk_dependencies)
+
+        with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
+            await cli._parse_tracks(input_source_of(files))
+
+        progress = mock_cli_bulk_dependencies[self.PROGRESSBAR].start.return_value
+        assert progress.complete.call_args_list == [
+            call("first.ottrk"),
+            call("second.ottrk"),
+        ]
+        messages = [record.getMessage() for record in caplog.records]
+        assert "Parsing 2 track files ..." in messages
+        assert "Parsed 2 track files." in messages
 
     @pytest.mark.asyncio
     async def test_bulk_parses_nothing_without_track_files(

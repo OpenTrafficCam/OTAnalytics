@@ -28,8 +28,8 @@ from OTAnalytics.domain import track
 from OTAnalytics.domain.georeference import GeoreferenceMetadata, geo_to_pixel_transform
 from OTAnalytics.domain.orthophoto import MissingGeoCoordinatesCrs, MixedTrackFiles
 from OTAnalytics.domain.track_dataset.track_dataset import (
-    IncompatibleGeoreferenceMetadataError,
     TrackDataset,
+    common_georeference_metadata,
 )
 from OTAnalytics.domain.video import VideoMetadata
 from OTAnalytics.plugin_datastore.polars_track_store import (
@@ -180,7 +180,9 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
         contents = self._read_all(files)
         geo_only_per_file = [content.is_geo_only for content in contents]
         _refuse_mixed_batch(geo_only_per_file)
-        georeference_metadata = _common_georeference_metadata(contents)
+        georeference_metadata = common_georeference_metadata(
+            [content.georeference_metadata for content in contents]
+        )
         data = concat_track_dataframes([content.data for content in contents])
         return TracksParseResult(
             self._create_tracks(data, georeference_metadata),
@@ -314,25 +316,6 @@ class FeatherContent:
     georeference_metadata: Optional[GeoreferenceMetadata]
     geo_coordinates_crs: Optional[str]
     is_geo_only: bool
-
-
-def _common_georeference_metadata(
-    contents: list[FeatherContent],
-) -> Optional[GeoreferenceMetadata]:
-    """Georeference metadata shared by all files.
-
-    Raises:
-        IncompatibleGeoreferenceMetadataError: If the files carry different
-            georeference metadata, or only some of them carry any.
-    """
-    expected = contents[0].georeference_metadata
-    for content in contents[1:]:
-        if content.georeference_metadata != expected:
-            raise IncompatibleGeoreferenceMetadataError(
-                "Cannot merge track files with different georeference metadata: "
-                f"expected {expected!r}, got {content.georeference_metadata!r}"
-            )
-    return expected
 
 
 def _refuse_mixed_batch(geo_only_per_file: list[bool]) -> None:

@@ -50,6 +50,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackDoesNotExistError,
     TrackIdSet,
     TrackSegmentDataset,
+    common_georeference_metadata,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
@@ -295,14 +296,20 @@ def concat_track_dataframes(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
     """Concatenate the detections of several DataFrames into one.
 
     Keeps only the track columns, in a common order. The geo columns are kept if
-    any DataFrame has them, and filled with nulls where they are missing.
+    any DataFrame has them, and filled with nulls where they are missing. Empty
+    DataFrames are skipped: they may lack columns, e.g. the file of a quiet
+    recording.
 
     Args:
-        frames (Sequence[pl.DataFrame]): detections, at least one DataFrame.
+        frames (Sequence[pl.DataFrame]): detections.
 
     Returns:
-        pl.DataFrame: the detections of all DataFrames, without row ids.
+        pl.DataFrame: the detections of all DataFrames, without row ids. An empty
+            DataFrame with the track columns if no DataFrame holds detections.
     """
+    frames = [frame for frame in frames if not frame.is_empty()]
+    if not frames:
+        return drop_row_id(create_empty_dataframe())
     any_has_geo = any(
         all(column in frame.columns for column in GEO_COLUMNS) for frame in frames
     )
@@ -488,15 +495,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             raise ValueError("No datasets to merge")
 
         first_dataset = datasets[0]
-        other_datasets = datasets[1:]
-
-        expected_metadata = first_dataset.georeference_metadata
-        for ds in other_datasets:
-            if ds.georeference_metadata != expected_metadata:
-                raise IncompatibleGeoreferenceMetadataError(
-                    "Cannot merge datasets with different georeference metadata: "
-                    f"expected {expected_metadata!r}, got {ds.georeference_metadata!r}"
-                )
+        expected_metadata = common_georeference_metadata(
+            [ds.georeference_metadata for ds in datasets]
+        )
 
         factory = first_dataset.track_geometry_factory
         calculator = first_dataset.calculator
