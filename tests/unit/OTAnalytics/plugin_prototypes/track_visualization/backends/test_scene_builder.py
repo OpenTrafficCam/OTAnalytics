@@ -155,17 +155,34 @@ class TestBoundingBoxSceneBuilder:
         ]
 
 
-@pytest.mark.parametrize(
-    "builder",
-    [
-        TrackGeometrySceneBuilder(alpha=OPAQUE, thickness=THICKNESS),
-        TrackStartEndPointSceneBuilder(alpha=OPAQUE, size=MARKER_SIZE),
-        PointSceneBuilder(alpha=OPAQUE, size=MARKER_SIZE, symbol=Symbol.CIRCLE),
-        BoundingBoxSceneBuilder(alpha=OPAQUE, thickness=THICKNESS),
-    ],
-)
+ALL_BUILDERS = [
+    TrackGeometrySceneBuilder(alpha=OPAQUE, thickness=THICKNESS),
+    TrackStartEndPointSceneBuilder(alpha=OPAQUE, size=MARKER_SIZE),
+    PointSceneBuilder(alpha=OPAQUE, size=MARKER_SIZE, symbol=Symbol.CIRCLE),
+    BoundingBoxSceneBuilder(alpha=OPAQUE, thickness=THICKNESS),
+]
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
 def test_build_empty_scene_for_empty_data(builder: SceneBuilder) -> None:
     scene = builder.build(DataFrame(), COLOR_PALETTE)
+
+    assert scene.is_empty()
+    assert scene.labels == ()
+
+
+@pytest.mark.parametrize("builder", ALL_BUILDERS)
+def test_build_empty_scene_if_no_detection_has_coordinates(
+    builder: SceneBuilder,
+) -> None:
+    data = detections(
+        [
+            (FIRST_TRACK, CAR, float("nan"), BOX_Y),
+            (SECOND_TRACK, PEDESTRIAN, BOX_X, float("inf")),
+        ]
+    )
+
+    scene = builder.build(data, COLOR_PALETTE)
 
     assert scene.is_empty()
     assert scene.labels == ()

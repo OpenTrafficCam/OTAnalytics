@@ -44,7 +44,12 @@ class TestLayerMarker:
 
         assert marker == (
             "marker-visualization-layers"
-            "-show-start-and-end-points-intersecting-sections"
+            "--show-start-and-end-points--intersecting-sections"
+        )
+
+    def test_boundary_between_group_and_layer_is_preserved(self) -> None:
+        assert layer_marker("Show", "track points") != layer_marker(
+            "Show track", "points"
         )
 
     def test_same_layer_name_in_other_group_has_other_marker(self) -> None:
