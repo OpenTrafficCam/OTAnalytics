@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from unittest.mock import Mock, call
@@ -25,6 +26,7 @@ from OTAnalytics.domain.event import (
     EventRepositoryEvent,
 )
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
+from OTAnalytics.domain.observer import Subject
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track import Detection, TrackId
 from OTAnalytics.domain.types import EventType, EventTypeParseError
@@ -354,6 +356,34 @@ class TestEventRepository:
             call(EventRepositoryEvent(events(event_1_section_1()), FakeEventDataset())),
             call(EventRepositoryEvent(FakeEventDataset(), events(event_1_section_1()))),
         ]
+
+    @pytest.mark.parametrize(
+        "remove",
+        [
+            lambda repository: repository.clear(),
+            lambda repository: repository.remove([SECTION_ID_1]),
+            lambda repository: repository.remove_events_by_road_user_ids(
+                [ROAD_USER_ID_1]
+            ),
+        ],
+    )
+    def test_notify_once_notifies_added_events_before_removing_them(
+        self, remove: Callable[[EventRepository], None]
+    ) -> None:
+        repository = EventRepository(FakeEventDatasetFactory(), Subject())
+        stored_on_addition: list[list[Event]] = []
+
+        def observe(change: EventRepositoryEvent) -> None:
+            if not change.added.is_empty():
+                stored_on_addition.append(list(repository.get_all()))
+
+        repository.register_observer(observe)
+
+        with repository.notify_once():
+            repository.add_all(events(event_1_section_1()))
+            remove(repository)
+
+        assert stored_on_addition == [[event_1_section_1()]]
 
     def test_add(self) -> None:
         subject = Mock()

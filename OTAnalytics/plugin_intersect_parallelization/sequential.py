@@ -1,4 +1,4 @@
-from typing import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from OTAnalytics.domain.event import EventDataset, EventDatasetFactory
 from OTAnalytics.domain.intersect import IntersectParallelizationStrategy
@@ -21,10 +21,9 @@ class SequentialIntersect(IntersectParallelizationStrategy):
         intersect: Callable[[TrackDataset, Iterable[Section]], EventDataset],
         tasks: Sequence[tuple[TrackDataset, Iterable[Section]]],
     ) -> EventDataset:
-        events = self._event_dataset_factory.empty()
-        for track_dataset, sections in tasks:
-            events = events.add_all(intersect(track_dataset, sections))
-        return events
+        return self._event_dataset_factory.merge(
+            intersect(track_dataset, sections) for track_dataset, sections in tasks
+        )
 
     def set_num_processes(self, value: int) -> None:
         pass

@@ -646,12 +646,16 @@ class TrackImageUpdater(TrackListObserver, SectionListObserver):
                 self._track_view_state.background_image.set(self._plotter.plot())
                 with self._lock:
                     if not self._update_requested:
+                        # Go idle under the same lock as the check, so that a later
+                        # request is not lost but plots by itself.
+                        self._updating = False
                         return
                     self._update_requested = False
-        finally:
+        except BaseException:
             with self._lock:
                 self._updating = False
                 self._update_requested = False
+            raise
 
 
 class TracksMetadata(TrackListObserver):
