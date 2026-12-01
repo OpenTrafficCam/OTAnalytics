@@ -64,6 +64,8 @@ PREVIOUS_Y = "previous_y"
 LINEWIDTH_TRACK = 0.6
 TRACK_START_SYMBOL = ">"
 TRACK_END_SYMBOL = "s"
+START_END_MARKER_AREA = 15
+"""Area of the track start and end markers in points²."""
 
 
 class EventToFlowResolver:
@@ -641,7 +643,7 @@ def scatter(data: DataFrame, axes: Axes, marker: str) -> None:
         data.get_column(track.Y).to_numpy(),
         c=data.get_column(COLOR).to_list(),
         marker=marker,
-        s=15,
+        s=START_END_MARKER_AREA,
     )
 
 
