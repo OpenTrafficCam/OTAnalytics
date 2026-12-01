@@ -1,13 +1,22 @@
 from functools import lru_cache
-from typing import Sequence, cast
 
 import cv2
 import numpy
 from numpy import ndarray
 
-from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import paint
+from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import (
+    accumulated_coverage,
+    log_transmission_table,
+    opaque,
+    paint,
+    repeated_coverage,
+)
 from OTAnalytics.plugin_prototypes.track_visualization.backends.legend import (
     draw_legend,
+)
+from OTAnalytics.plugin_prototypes.track_visualization.backends.polyline_accumulation import (  # noqa
+    SUBPIXEL_BITS,
+    accumulate_polylines,
 )
 from OTAnalytics.plugin_prototypes.track_visualization.backends.scene import (
     MarkerLayer,
@@ -19,13 +28,8 @@ from OTAnalytics.plugin_prototypes.track_visualization.backends.scene import (
     empty_image,
 )
 
-COVERED = 255
-"""Colors of single channel masks as expected by OpenCV's drawing functions."""
-COVERED_COLOR = (COVERED,)
 STAMP = (1,)
 FILLED = -1
-"""Number of fractional bits of the fixed point coordinates passed to OpenCV."""
-SUBPIXEL_BITS = 4
 SUBPIXEL_SCALE = 1 << SUBPIXEL_BITS
 SYMBOL_STROKE_RATIO = 4
 MIN_POLYLINE_POINTS = 2
@@ -72,10 +76,15 @@ def symbol_kernel(symbol: Symbol, radius: int) -> ndarray:
 class OpenCvRenderer(RasterRenderer):
     """Renders scenes on the CPU with numpy and OpenCV.
 
-    Markers are drawn without any per point python code: per category, the rounded
-    coordinates are set in a mask, the mask is dilated with a kernel shaped like the
-    symbol and the covered pixels are colored. Polylines of a category are drawn with
-    a single anti-aliased `cv2.polylines` call into a coverage mask.
+    Marks of one category accumulate like separately drawn marks composed with the
+    "over" operator, so that overlaps show the density of the tracks.
+
+    Markers are drawn without any per point python code: per category, the markers
+    at each rounded coordinate are counted, the counts are convolved with a kernel
+    shaped like the symbol and give the number of markers covering each pixel.
+    Each polyline is drawn anti-aliased with `cv2.polylines`, see
+    `accumulate_polylines`. The light let through by the polylines of a category
+    is accumulated as sum of logarithms.
     """
 
     def render(
@@ -113,10 +122,28 @@ class OpenCvRenderer(RasterRenderer):
             # The mask only spans the stamped symbols of this category.
             left, top = selected.min(axis=0) - radius
             right, bottom = selected.max(axis=0) + radius + 1
-            mask = numpy.zeros((bottom - top, right - left), dtype=numpy.uint8)
-            mask[selected[:, 1] - top, selected[:, 0] - left] = COVERED
-            stamped = cv2.dilate(mask, kernel)
-            self._paint_region(image, stamped, left, top, scene.colors[category])
+            shape = (bottom - top, right - left)
+            flat = (selected[:, 1] - top) * shape[1] + (selected[:, 0] - left)
+            counts = (
+                numpy.bincount(flat, minlength=shape[0] * shape[1])
+                .astype(numpy.float32)
+                .reshape(shape)
+            )
+            # Correlating like cv2.dilate counts the markers covering each pixel.
+            covering = cv2.filter2D(
+                counts,
+                -1,
+                kernel.astype(numpy.float32),
+                borderType=cv2.BORDER_CONSTANT,
+            )
+            color = scene.colors[category]
+            self._paint_region(
+                image,
+                repeated_coverage(numpy.rint(covering), color),
+                left,
+                top,
+                opaque(color),
+            )
 
     def _draw_polylines(
         self,
@@ -146,30 +173,22 @@ class OpenCvRenderer(RasterRenderer):
             if right <= left or bottom <= top:
                 continue
             origin = numpy.array([left, top], dtype=numpy.int64) << SUBPIXEL_BITS
-            local = (points - origin).astype(numpy.int32)
-            mask = numpy.zeros((bottom - top, right - left), dtype=numpy.uint8)
-            cv2.polylines(
-                mask,
-                self._split(local, lengths[selected]),
-                isClosed=polylines.closed,
-                color=COVERED_COLOR,
-                thickness=thickness,
-                lineType=cv2.LINE_AA,
-                shift=SUBPIXEL_BITS,
+            color = scene.colors[category]
+            log_transmission = accumulate_polylines(
+                points - origin,
+                lengths[selected],
+                (int(bottom - top), int(right - left)),
+                polylines.closed,
+                thickness,
+                log_transmission_table(color),
             )
-            self._paint_region(image, mask, left, top, scene.colors[category])
-
-    @staticmethod
-    def _split(points: ndarray, lengths: ndarray) -> Sequence[ndarray]:
-        """Split the points into one array per polyline for `cv2.polylines`.
-
-        Polylines of equal length, like bounding boxes, are passed as one three
-        dimensional array, which avoids creating a python list of many arrays.
-        """
-        if (lengths == lengths[0]).all():
-            # OpenCV accepts a 3d array as sequence of 2d arrays.
-            return cast(Sequence[ndarray], points.reshape(len(lengths), lengths[0], 2))
-        return numpy.split(points.reshape(-1, 1, 2), numpy.cumsum(lengths)[:-1])
+            self._paint_region(
+                image,
+                accumulated_coverage(log_transmission),
+                left,
+                top,
+                opaque(color),
+            )
 
     @staticmethod
     def _paint_region(
