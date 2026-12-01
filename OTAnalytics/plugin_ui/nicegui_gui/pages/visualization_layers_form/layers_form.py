@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Optional, Self, Sequence
 
 from nicegui import ui
+from nicegui.element import Element
 
 from OTAnalytics.adapter_ui.abstract_frame_track_plotting import (
     AbstractFrameTrackPlotting,
@@ -51,6 +52,12 @@ def layer_marker(group_name: str, layer_name: str) -> str:
     )
 
 
+def _mark(element: Element, marker: str) -> None:
+    """Mark the element for NiceGUI's user tests and browser tests alike."""
+    element.mark(marker)
+    element.props(f"{TestIdAttributes.DATA_TESTID}={marker}")
+
+
 class LayersForm(AbstractFrameTrackPlotting):
     def __init__(
         self,
@@ -87,18 +94,14 @@ class LayersForm(AbstractFrameTrackPlotting):
                     marker = MARKER_VISUALIZATION_LAYERS_ALL
                 else:
                     marker = layer_marker(layer_group.name, layer.get_name())
-                checkbox.mark(marker)
-                checkbox.props(f"{TestIdAttributes.DATA_TESTID}={marker}")
+                _mark(checkbox, marker)
         button = ui.button(
             self._resource_manager.get(
                 VisualizationLayersKeys.BUTTON_UPDATE_FLOW_HIGHLIGHTING
             ),
             on_click=self._create_events,
         )
-        button.mark(MARKER_UPDATE_FLOW_HIGHLIGHTING)
-        button.props(
-            f"{TestIdAttributes.DATA_TESTID}={MARKER_UPDATE_FLOW_HIGHLIGHTING}"
-        )
+        _mark(button, MARKER_UPDATE_FLOW_HIGHLIGHTING)
         return self
 
     def _create_events(self) -> None:
