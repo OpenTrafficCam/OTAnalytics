@@ -2,7 +2,10 @@ import cv2
 import numpy
 from numpy import ndarray
 
-from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import paint
+from OTAnalytics.plugin_prototypes.track_visualization.backends.compositing import (
+    ALPHA,
+    paint,
+)
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 FONT_SCALE = 0.45
@@ -58,7 +61,7 @@ def draw_legend(image: ndarray, labels: tuple[str, ...], colors: ndarray) -> Non
             SAMPLE_THICKNESS,
         )
         color = colors[index].copy()
-        color[3] = OPAQUE
+        color[ALPHA] = OPAQUE
         paint(legend, sample, color)
         (_, text_height), _ = sizes[index]
         cv2.putText(
