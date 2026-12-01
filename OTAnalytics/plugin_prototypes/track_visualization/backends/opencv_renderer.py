@@ -32,6 +32,12 @@ FILLED = -1
 SUBPIXEL_SCALE = 1 << SUBPIXEL_BITS
 SYMBOL_STROKE_RATIO = 4
 MIN_POLYLINE_POINTS = 2
+"""Maximum number of threads drawing polylines. Each thread draws the polylines of
+one classification, so more threads than classes in a layer stay idle. The value
+was not tuned by a measurement; the rendering times in the commit introducing the
+threads (697k detections of the benchmark data) were taken with this limit. It
+bounds the threads to a typical number of cores and to the handful of classes
+that usually dominate a recording, e.g. the nine of the TLS 8+1 classification."""
 MAX_DRAWING_THREADS = 8
 
 
