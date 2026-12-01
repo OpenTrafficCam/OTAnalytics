@@ -4,7 +4,7 @@ import pytest
 from polars import DataFrame
 
 from OTAnalytics.domain import track
-from OTAnalytics.domain.track import Track
+from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     TRACK_GEOMETRY_FACTORY,
     TrackDataset,
@@ -55,9 +55,12 @@ def given_polars_track_dataset(tracks: list[Track]) -> PolarsTrackDataset:
 
 
 @pytest.fixture
-def given_other_track_dataset() -> Mock:
+def given_other_track_dataset(tracks: list[Track]) -> Mock:
+    tracks_by_id = {given_track.id: given_track for given_track in tracks}
     given = Mock(spec=TrackDataset)
     type(given).empty = PropertyMock(return_value=False)
+    given.get_for.side_effect = tracks_by_id.get
+    given.as_list.side_effect = AssertionError("converted all tracks")
     return given
 
 
@@ -149,3 +152,55 @@ class TestTracksAsDataFrameProvider:
         actual = target.provide([track_perfect.id])
 
         assert_detections_of(actual, track_perfect)
+
+    def test_provide_given_other_track_dataset_converts_only_given_tracks(
+        self,
+        given_other_track_dataset: Mock,
+        track_perfect: Track,
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
+    ) -> None:
+        get_all_tracks = given_get_all_tracks(given_other_track_dataset, [])
+        get_all_tracks.as_list.side_effect = AssertionError("converted all tracks")
+        target = TracksAsDataFrameProvider(get_all_tracks, track_geometry_factory)
+
+        actual = target.provide([track_perfect.id, TrackId("not-existing")])
+
+        assert_detections_of(actual, track_perfect)
+
+    def test_provide_given_other_track_dataset_without_given_tracks(
+        self,
+        given_other_track_dataset: Mock,
+        tracks: list[Track],
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
+    ) -> None:
+        target = create_target(
+            given_other_track_dataset, tracks, track_geometry_factory
+        )
+
+        actual = target.provide([TrackId("not-existing")])
+
+        assert actual is None
+
+    @pytest.mark.parametrize(
+        "dataset_fixture",
+        [
+            "given_pandas_track_dataset",
+            "given_polars_track_dataset",
+            "given_other_track_dataset",
+        ],
+    )
+    def test_provide_without_track_ids_builds_no_table(
+        self,
+        dataset_fixture: str,
+        tracks: list[Track],
+        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        dataset = request.getfixturevalue(dataset_fixture)
+        get_all_tracks = given_get_all_tracks(dataset, tracks)
+        target = TracksAsDataFrameProvider(get_all_tracks, track_geometry_factory)
+
+        actual = target.provide([])
+
+        assert actual is None
+        get_all_tracks.as_dataset.assert_not_called()
