@@ -2,6 +2,7 @@
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -195,6 +196,16 @@ class TestMeasureActions:
 
         assert math.isnan(steps[f"{other}: click to visible"])
 
+    def test_nested_image_update_is_counted_once(self) -> None:
+        run = run_with_action()
+        # An update requested synchronously during the first update.
+        nested = Span("TrackImageUpdater.update_image", ACTION_CLICK + 0.05, 0.02)
+        run = Run(run.backend, run.files, run.round, run.spans + (nested,), run.marks)
+
+        steps = measure(run).steps
+
+        assert_ms(steps[f"{LAYER_ACTION}: server total"], 150)
+
     def test_create_events_for_flow_highlighting_counts_the_outermost_call(
         self,
     ) -> None:
@@ -258,6 +269,45 @@ class TestReport:
         table = speedup_table(summarize([opencv, matplotlib]), "matplotlib")
 
         assert "| opencv | first plot | 10.0× |" in table
+
+    def test_report_shows_equal_detections_once(self) -> None:
+        opencv = measure(create_run())
+        matplotlib = measure(
+            create_run("matplotlib", "FigureCanvasAgg.draw", "plot_track_lines")
+        )
+
+        report = render_report([opencv, matplotlib])
+
+        assert "Plotted detections: 2 files = 1,000" in report
+        assert "differ" not in report
+
+    def test_report_flags_differing_workloads_and_omits_their_speedup(self) -> None:
+        opencv = measure(create_run())
+        matplotlib_run = create_run(
+            "matplotlib", "FigureCanvasAgg.draw", "plot_track_lines"
+        )
+        spans = tuple(
+            replace(span, rows=900) if span.rows else span
+            for span in matplotlib_run.spans
+        )
+        matplotlib = measure(Run("matplotlib", 2, 1, spans, matplotlib_run.marks))
+
+        report = render_report([opencv, matplotlib])
+
+        assert "2 files = matplotlib 900, opencv 1,000" in report
+        assert "different numbers of detections" in report
+        assert "| opencv | first plot | ≠ |" in report
+
+    def test_report_flags_differing_rounds_of_one_backend(self) -> None:
+        first = measure(create_run())
+        run = create_run()
+        spans = tuple(replace(s, rows=900) if s.rows else s for s in run.spans)
+        second = measure(Run(run.backend, run.files, 2, spans, run.marks))
+
+        report = render_report([first, second])
+
+        assert "2 files = opencv 900/1,000" in report
+        assert "different numbers of detections" in report
 
     def test_report_has_overall_and_step_tables(self) -> None:
         report = render_report([measure(create_run())])

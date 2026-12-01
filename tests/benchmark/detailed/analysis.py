@@ -14,9 +14,10 @@ Windows, so that the times of the application and of the driver can be compared.
 
 import json
 import math
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Mapping, Optional
+from typing import NamedTuple, Optional
 
 RUN_FILE = "run.json"
 SPANS_FILE = "spans.jsonl"
@@ -219,13 +220,29 @@ def _load_steps(spans: Iterable[Span]) -> dict[str, float]:
     }
 
 
+class _ActionWindow(NamedTuple):
+    """Spans starting between clicking an action and the browser showing its
+    result, with the times of both marks (NaN if not recorded)."""
+
+    click: float
+    shown: float
+    spans: list[Span]
+
+
+def _action_window(run: Run, click_mark: str, shown_mark: str) -> _ActionWindow:
+    click = run.marks.get(click_mark, math.nan)
+    shown = run.marks.get(shown_mark, math.nan)
+    return _ActionWindow(click, shown, _window(run.spans, click, shown))
+
+
 def _plot_steps(run: Run) -> dict[str, float]:
-    click = run.marks.get(MARK_PLOT_CLICK, math.nan)
-    shown = run.marks.get(MARK_PLOT_SHOWN, math.nan)
-    window = _window(run.spans, click, shown)
+    click, shown, window = _action_window(run, MARK_PLOT_CLICK, MARK_PLOT_SHOWN)
     updates = _named(window, UPDATE_IMAGE)
     update = updates[0] if updates else None
-    first: Callable[[str], float] = lambda name: _first(_named(window, name))
+
+    def first(name: str) -> float:
+        return _first(_named(window, name))
+
     return {
         "plot: click to server": (
             (update.start - click) * MILLISECONDS if update else math.nan
@@ -247,9 +264,8 @@ def _plot_steps(run: Run) -> dict[str, float]:
 
 
 def _cached_steps(run: Run) -> dict[str, float]:
-    click = run.marks.get(MARK_REPLOT_CLICK, math.nan)
-    shown = run.marks.get(MARK_REPLOT_SHOWN, math.nan)
-    updates = _named(_window(run.spans, click, shown), UPDATE_IMAGE)
+    window = _action_window(run, MARK_REPLOT_CLICK, MARK_REPLOT_SHOWN).spans
+    updates = _named(window, UPDATE_IMAGE)
     return {
         "cached: server total": _first(updates),
         "cached: click to visible": _between(
@@ -260,10 +276,11 @@ def _cached_steps(run: Run) -> dict[str, float]:
 
 def _action_steps(run: Run, action: str) -> dict[str, float]:
     """Times of an action, which may update the image more than once."""
-    click = run.marks.get(action_click(action), math.nan)
-    shown = run.marks.get(action_shown(action), math.nan)
-    window = _window(run.spans, click, shown)
-    updates = _named(window, UPDATE_IMAGE_CALL)
+    click, shown, window = _action_window(
+        run, action_click(action), action_shown(action)
+    )
+    # An update requested synchronously during another update is nested in it.
+    updates = _outer(_named(window, UPDATE_IMAGE_CALL))
     encodings = _named(window, ENCODE_IMAGE) or _named(
         window, ENCODE_IMAGE_WITH_NICEGUI
     )
@@ -288,9 +305,8 @@ def _action_steps(run: Run, action: str) -> dict[str, float]:
 
 
 def _plotted_detections(run: Run) -> Optional[int]:
-    click = run.marks.get(MARK_PLOT_CLICK, math.nan)
-    shown = run.marks.get(MARK_PLOT_SHOWN, math.nan)
-    filtered = _named(_window(run.spans, click, shown), FILTER_DATA)
+    window = _action_window(run, MARK_PLOT_CLICK, MARK_PLOT_SHOWN).spans
+    filtered = _named(window, FILTER_DATA)
     return filtered[0].rows if filtered else None
 
 
@@ -304,6 +320,18 @@ def _window(spans: Iterable[Span], start: float, end: float) -> list[Span]:
         (span for span in spans if start <= span.start <= end),
         key=lambda span: span.start,
     )
+
+
+def _outer(spans: Iterable[Span]) -> list[Span]:
+    """Spans not nested in another span of the same thread, in order of their
+    start. The time of a nested span is already part of the span around it."""
+    outer: list[Span] = []
+    for span in sorted(spans, key=lambda span: (span.start, -span.duration)):
+        if not any(
+            other.thread == span.thread and span.end <= other.end for other in outer
+        ):
+            outer.append(span)
+    return outer
 
 
 def _sum(spans: list[Span]) -> float:
