@@ -15,6 +15,7 @@ from OTAnalytics.plugin_number_of_tracks_to_be_validated.metric_rates_builder im
 )
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.svz.metric_rates import (
     SVZ_RATE,
+    SVZ_RATE_PRECISION,
 )
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.tracks_as_dataframe_provider import (  # noqa
     TracksAsDataFrameProvider,
@@ -45,7 +46,7 @@ class SvzNumberOfTracksToBeValidated(NumberOfTracksToBeValidated):
         merged = rate.join(metric_rates, how="left", on=TRACK_CLASSIFICATION)
         number_of_tracks = merged.height
         to_classify_manually = merged.filter(
-            pl.col(DETECTION_RATE).round(2) < pl.col(SVZ_RATE)
+            pl.col(DETECTION_RATE).round(SVZ_RATE_PRECISION) < pl.col(SVZ_RATE)
         ).height
         logger().info(
             f"To classify manually: {to_classify_manually} of {number_of_tracks} "
