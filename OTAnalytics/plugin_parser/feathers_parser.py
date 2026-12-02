@@ -115,23 +115,25 @@ def use_feather_file(file: Path) -> Path:
 
     An ottrk file is converted into a feather file and its metadata next to it,
     unless that cache exists already. Track files are read in parallel and may
-    list one ottrk file twice, so checking for the cache and writing both of its
-    files happen under one lock per cache. Otherwise two workers could write the
-    same cache, or one could read the feather file before the other wrote its
-    metadata.
+    list one ottrk file twice, or an ottrk file and its feather file, so checking
+    for the cache and writing both of its files happen under one lock per cache.
+    A feather file given directly waits for that lock as well. Otherwise two
+    workers could write the same cache, or one could read the feather file before
+    the other wrote its metadata.
     """
-    if not file.suffix.lower() == FEATHER_FILETYPE:
-        if file.suffix.lower() == ".ottrk":
-            feather_file = file.with_suffix(FEATHER_FILETYPE)
-            with _conversion_lock(feather_file):
-                if not feather_file.exists():
-                    convert_ottrk_to_feather(file)
-            return feather_file
-        else:
-            raise ValueError(
-                f"Input file must have {FEATHER_FILETYPE} or .ottrk extension: {file}"
-            )
-    return file
+    suffix = file.suffix.lower()
+    if suffix == FEATHER_FILETYPE:
+        with _conversion_lock(file):
+            return file
+    if suffix == ".ottrk":
+        feather_file = file.with_suffix(FEATHER_FILETYPE)
+        with _conversion_lock(feather_file):
+            if not feather_file.exists():
+                convert_ottrk_to_feather(file)
+        return feather_file
+    raise ValueError(
+        f"Input file must have {FEATHER_FILETYPE} or .ottrk extension: {file}"
+    )
 
 
 class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
