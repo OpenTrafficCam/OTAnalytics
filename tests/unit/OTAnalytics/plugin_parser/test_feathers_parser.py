@@ -580,6 +580,41 @@ class TestFeathersParserParseFiles:
             video_name(0),
         ]
 
+    def test_parse_feather_file_waits_for_its_conversion(self, tmp_path: Path) -> None:
+        """A feather file being converted from its ottrk must not be read early.
+
+        The conversion pauses after writing the feather file, before its metadata.
+        Reading the feather file directly then has to wait for the conversion.
+        """
+        given = setup_uncached_ottrk(tmp_path)
+        feather_file, metadata_file = given.cached_files
+        target = create_target()
+        feather_written = threading.Event()
+        reader_waiting = threading.Event()
+
+        def convert(ottrk_file: Path) -> None:
+            feather_file.write_bytes((given.stash / feather_file.name).read_bytes())
+            feather_written.set()
+            reader_waiting.wait(timeout=CONCURRENCY_PROBE_SECONDS)
+            metadata_file.write_bytes((given.stash / metadata_file.name).read_bytes())
+
+        with patch(
+            "OTAnalytics.plugin_parser.feathers_parser.convert_ottrk_to_feather",
+            side_effect=convert,
+        ):
+            converting = threading.Thread(
+                target=target.parse_files, args=([given.ottrk_file],)
+            )
+            converting.start()
+            assert feather_written.wait(timeout=BARRIER_TIMEOUT_SECONDS)
+            try:
+                parse_result = target.parse(feather_file)
+            finally:
+                reader_waiting.set()
+                converting.join()
+
+        assert parse_result.video_metadata.path == video_name(0)
+
 
 BARRIER_TIMEOUT_SECONDS = 2
 CONCURRENCY_PROBE_SECONDS = 0.5
