@@ -136,6 +136,27 @@ def use_feather_file(file: Path) -> Path:
     )
 
 
+def _cache_of(file: Path) -> Path:
+    """Feather cache read for the given track file, to tell files sharing one."""
+    if file.suffix.lower() == ".ottrk":
+        file = file.with_suffix(FEATHER_FILETYPE)
+    return file.resolve()
+
+
+def _source_per_cache(files: list[Path]) -> dict[Path, Path]:
+    """The file to read for each feather cache of the files, in their order.
+
+    An ottrk file is preferred over its feather file, as reading it converts it
+    into the cache first if needed.
+    """
+    sources: dict[Path, Path] = {}
+    for file in files:
+        cache = _cache_of(file)
+        if cache not in sources or file.suffix.lower() == ".ottrk":
+            sources[cache] = file
+    return sources
+
+
 class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
     """
     Parse feather files with accompanying metadata JSON files.
@@ -224,12 +245,18 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
 
         Reading a feather file mostly decompresses it outside of the GIL, so
         several files are read at the same time on several cores.
+
+        Files sharing one feather cache, e.g. an ottrk file and its feather file,
+        are read once, through the ottrk file if listed. Otherwise the feather
+        file could be read while the ottrk file is still being converted into it.
         """
-        workers = min(len(files), MAX_READING_THREADS)
+        sources = _source_per_cache(files)
+        workers = min(len(sources), MAX_READING_THREADS)
         with ThreadPoolExecutor(
             max_workers=workers, thread_name_prefix="read-tracks"
         ) as pool:
-            return list(pool.map(self._read, files))
+            contents = dict(zip(sources, pool.map(self._read, sources.values())))
+        return [contents[_cache_of(file)] for file in files]
 
     def _read(self, file: Path) -> "FeatherContent":
         """Read a feather file and its metadata, without building tracks.
