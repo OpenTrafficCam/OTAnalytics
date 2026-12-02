@@ -636,6 +636,28 @@ class TestFeathersParserParseFiles:
             video_name(1),
         ]
 
+    def test_parse_files_keeps_metadata_of_feather_files_sharing_data(
+        self, tmp_path: Path
+    ) -> None:
+        """A link to a feather file comes with its own metadata, which is kept."""
+        given = setup_tracks_in_files(tmp_path, tracks_per_file=[1])
+        feather_file = given.feather_files[0]
+        link = tmp_path / "alternate.feather"
+        link.symlink_to(feather_file)
+        metadata = json.loads(
+            (tmp_path / f"{feather_file.stem}{METADATA_SUFFIX}").read_text()
+        )
+        metadata["video_metadata"]["path"] = "alternate.mp4"
+        (tmp_path / f"alternate{METADATA_SUFFIX}").write_text(json.dumps(metadata))
+        target = create_target()
+
+        parse_result = target.parse_files([feather_file, link])
+
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            "alternate.mp4",
+        ]
+
     def test_parse_feather_file_waits_for_its_conversion(self, tmp_path: Path) -> None:
         """A feather file being converted from its ottrk must not be read early.
 
