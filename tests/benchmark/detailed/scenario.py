@@ -445,34 +445,26 @@ class _Session:
         """Click an element, again if a click on a checkbox got lost.
 
         A click while the UI re-renders, e.g. after creating events, can get lost.
-        A click arrived if the checkbox left its state, or if the application
-        recorded a step that started after the click, as plotting starts at once.
-        Steps that started before the click, e.g. still running ones, do not
-        count. Only clicks on checkboxes are retried, as only for them both
-        signals tell whether the click arrived. `on_click` runs right before each
-        click, so that a mark is recorded for the click that arrived.
+        A click arrived if the checkbox left its state. Recorded steps do not tell,
+        as any other operation finishing after a lost click would count as well.
+        Only clicks on checkboxes are retried, as only for them the state tells
+        whether the click arrived. `on_click` runs right before each click, so
+        that a mark is recorded for the click that arrived.
         """
         checked = element.get_attribute(ARIA_CHECKED)
         for attempt in range(1, CLICK_ATTEMPTS + 1):
-            spans_offset = self._spans_size()
             on_click()
-            clicked = time.perf_counter()
             element.click()
-            if checked is None or self._arrived(
-                element, checked, spans_offset, clicked
-            ):
+            if checked is None or self._arrived(element, checked):
                 return
             print(f"    click {attempt} on a checkbox got lost, clicking again")
         raise ScenarioError("Clicking the checkbox did not toggle it")
 
-    def _arrived(
-        self, element: Locator, checked: str, spans_offset: int, clicked: float
-    ) -> bool:
+    def _arrived(self, element: Locator, checked: str) -> bool:
+        """Whether the checkbox left the state it had before the click."""
         deadline = time.monotonic() + CLICK_ARRIVAL_TIMEOUT_S
         while time.monotonic() < deadline:
             if element.get_attribute(ARIA_CHECKED) != checked:
-                return True
-            if span_started_since(self.spans_file, spans_offset, clicked):
                 return True
             time.sleep(POLL_INTERVAL_S)
         return False
@@ -611,25 +603,6 @@ def _wait_for_new_image(image: Locator, timeout_s: float, what: str) -> None:
             # The browser can be too busy to answer, e.g. while drawing a large image.
             time.sleep(POLL_INTERVAL_S)
     raise ScenarioError(f"Timed out waiting for {what}")
-
-
-def span_started_since(spans_file: Path, offset: int, since: float) -> bool:
-    """Whether a span written after `offset` bytes of the spans file started at or
-    after `since`, i.e. was caused by something done at that time."""
-    if not spans_file.exists():
-        return False
-    with spans_file.open("rb") as spans:
-        spans.seek(offset)
-        lines = spans.read().decode(errors="replace").splitlines()
-    for line in lines:
-        try:
-            start = json.loads(line)["start"]
-        except (json.JSONDecodeError, KeyError, TypeError):
-            # The line is still being written.
-            continue
-        if start >= since:
-            return True
-    return False
 
 
 def _wait_for_span(
