@@ -5,6 +5,7 @@ Tests for the FeathersParser module.
 import json
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -578,6 +579,60 @@ class TestFeathersParserParseFiles:
         assert [video.path for video in parse_result.videos_metadata] == [
             video_name(0),
             video_name(0),
+        ]
+
+    def test_parse_files_reads_feather_file_listed_before_its_ottrk_file(
+        self, tmp_path: Path
+    ) -> None:
+        """A feather file not converted yet is read once its ottrk file was.
+
+        The conversion pauses before writing anything. A worker reading the
+        feather file on its own would find no files, or only the feather file.
+        """
+        given = setup_uncached_ottrk(tmp_path)
+        feather_file, _ = given.cached_files
+        target = create_target()
+        conversions: list[Path] = []
+
+        def convert(ottrk_file: Path) -> None:
+            conversions.append(ottrk_file)
+            time.sleep(CONCURRENCY_PROBE_SECONDS)
+            given.publish_cache()
+
+        with patch(
+            "OTAnalytics.plugin_parser.feathers_parser.convert_ottrk_to_feather",
+            side_effect=convert,
+        ):
+            parse_result = target.parse_files([feather_file, given.ottrk_file])
+
+        assert conversions == [given.ottrk_file]
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            video_name(0),
+        ]
+
+    def test_parse_files_reads_each_cache_once(self, test_data_tmp_dir: Path) -> None:
+        """Files sharing a cache are read once, through the ottrk file if listed."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[1, 1])
+        first, second = given.feather_files
+        first_ottrk = first.with_suffix(".ottrk")
+        target = create_target()
+        read = target._read
+        read_files: list[Path] = []
+
+        def record(file: Path) -> FeatherContent:
+            read_files.append(file)
+            return read(file)
+
+        with patch.object(target, "_read", side_effect=record):
+            parse_result = target.parse_files([first, second, first_ottrk, second])
+
+        assert sorted(read_files) == sorted([first_ottrk, second])
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            video_name(1),
+            video_name(0),
+            video_name(1),
         ]
 
     def test_parse_feather_file_waits_for_its_conversion(self, tmp_path: Path) -> None:
