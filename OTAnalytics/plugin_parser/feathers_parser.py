@@ -136,20 +136,29 @@ def use_feather_file(file: Path) -> Path:
     )
 
 
-def _cache_of(file: Path) -> Path:
-    """Feather cache read for the given track file, to tell files sharing one."""
+def metadata_file_of(feather_file: Path) -> Path:
+    """Metadata file written next to the given feather file."""
+    return feather_file.parent / f"{feather_file.stem}{METADATA_SUFFIX}"
+
+
+def _cache_of(file: Path) -> tuple[Path, Path]:
+    """Feather cache read for the given track file, to tell files sharing one.
+
+    A cache consists of the feather file and its metadata file. Both are
+    resolved, as a link to a feather file comes with a metadata file of its own.
+    """
     if file.suffix.lower() == ".ottrk":
         file = file.with_suffix(FEATHER_FILETYPE)
-    return file.resolve()
+    return file.resolve(), metadata_file_of(file).resolve()
 
 
-def _source_per_cache(files: list[Path]) -> dict[Path, Path]:
+def _source_per_cache(files: list[Path]) -> dict[tuple[Path, Path], Path]:
     """The file to read for each feather cache of the files, in their order.
 
     An ottrk file is preferred over its feather file, as reading it converts it
     into the cache first if needed.
     """
-    sources: dict[Path, Path] = {}
+    sources: dict[tuple[Path, Path], Path] = {}
     for file in files:
         cache = _cache_of(file)
         if cache not in sources or file.suffix.lower() == ".ottrk":
@@ -267,7 +276,7 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
 
         if not file.exists():
             raise FileNotFoundError(f"Feather file not found: {file}")
-        metadata_file = file.parent / f"{file.stem}{METADATA_SUFFIX}"
+        metadata_file = metadata_file_of(file)
         if not metadata_file.exists():
             raise FileNotFoundError(f"Metadata file not found: {metadata_file}")
 
