@@ -75,7 +75,7 @@ dev = [
     "types-openpyxl==3.1.5.20261017",
     "types-pywin32==312.0.0.20261024 ; sys_platform == 'win32'",
     "types-pyyaml==6.0.12.20260906",
-    "types-rasterio==1.5.2.20261005",
+    "types-rasterio==1.5.2.20261122",
     "types-requests==2.33.0.20261006",
     "types-seaborn==0.13.2.20261006",
     "types-shapely==2.1.0.20260728",
