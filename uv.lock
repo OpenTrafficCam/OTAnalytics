@@ -1430,7 +1430,7 @@ dev = [
     { name = "types-openpyxl", specifier = "==3.1.5.20261017" },
     { name = "types-pywin32", marker = "sys_platform == 'win32'", specifier = "==312.0.0.20261024" },
     { name = "types-pyyaml", specifier = "==6.0.12.20260906" },
-    { name = "types-rasterio", specifier = "==1.5.2.20261005" },
+    { name = "types-rasterio", specifier = "==1.5.2.20261122" },
     { name = "types-requests", specifier = "==2.33.0.20261006" },
     { name = "types-seaborn", specifier = "==0.13.2.20261006" },
     { name = "types-shapely", specifier = "==2.1.0.20260728" },
@@ -2467,16 +2467,16 @@ wheels = [
 
 [[package]]
 name = "types-rasterio"
-version = "1.5.2.20261005"
+version = "1.5.2.20261122"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "affine" },
     { name = "click" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/70/0b/5290b15c48b3c1b392e844842861b1d61e62f3d4b798206c1b2e4f35d53d/types_rasterio-1.5.2.20261005.tar.gz", hash = "sha256:f66f0b93e6ca1cea73cbd4d1c623bab378fc68ccbead3639bd46b7d85d281c02", size = 27936, upload-time = "2026-10-05T07:49:34.094Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b2/74/9443ae4b5b80aa5b417a97feab03bda571c34ccfd37c0003dbb0d6135068/types_rasterio-1.5.2.20261122.tar.gz", hash = "sha256:dd8127075355e77bce34cb1a7c6802da13baf43cb7a5e009e35693dd615c63fc", size = 28391, upload-time = "2026-11-22T09:00:45.863Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/6f/9784958c4747b1362e6890f0ec0dc66c0d8fd03fad75bc8e166fb22efff5/types_rasterio-1.5.2.20261005-py3-none-any.whl", hash = "sha256:2d801abc68ddc61b1f2a6c4044d67294928fc4a1d61e8669675c629278c125c8", size = 38941, upload-time = "2026-10-05T07:49:33.209Z" },
+    { url = "https://files.pythonhosted.org/packages/60/d0/55e6bd8bfb7b13af25a938d7fc100c48b771b6c96901007960cb2647608c/types_rasterio-1.5.2.20261122-py3-none-any.whl", hash = "sha256:65142ecdfdb227a4ceb12dfacb18891c7c6851031cd2ddc3cfeea4bd19b9a649", size = 39344, upload-time = "2026-11-22T09:00:45.052Z" },
 ]
 
 [[package]]
