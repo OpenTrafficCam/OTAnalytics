@@ -34,11 +34,11 @@ dependencies = [
     "numpy==2.1.1",
     "opencv-python-headless==5.0.0.93",
     "openpyxl==3.1.5",
-    "pandas==2.3.3",
+    "pandas==3.1.1",
     "pillow==13.0.0",
     "polars==2.1.0",
     "pyarrow==23.0.1",
-    "pywin32==310; sys_platform == 'win32'",
+    "pywin32==312; sys_platform == 'win32'",
     "rasterio==1.5.2",
     "requests==2.33.0",
     "seaborn==0.13.2",
@@ -75,11 +75,11 @@ dev = [
     "types-openpyxl==3.1.5.20261017",
     "types-pywin32==312.0.0.20261024 ; sys_platform == 'win32'",
     "types-pyyaml==6.0.12.20260906",
-    "types-rasterio==1.5.2.20261005",
+    "types-rasterio==1.5.2.20261122",
     "types-requests==2.33.0.20261006",
     "types-seaborn==0.13.2.20261006",
     "types-shapely==2.1.0.20260728",
-    "types-tqdm==4.70.0.20260906",
+    "types-tqdm==4.70.0.20261122",
 ]
 
 [project.urls]
