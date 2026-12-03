@@ -29,7 +29,7 @@ dependencies = [
     "fastapi==0.163.1",
     "ijson==3.6.0",
     "matplotlib==3.11.2",
-    "more-itertools==10.7.0",
+    "more-itertools==11.2.1",
     "nicegui==4.0.0",
     "numpy==2.1.1",
     "opencv-python-headless==5.0.0.93",
