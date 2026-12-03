@@ -2,7 +2,7 @@ from bisect import bisect
 from collections import defaultdict
 from functools import partial
 from itertools import chain
-from typing import Any, Iterable, Literal, Sequence
+from typing import Any, Iterable, Literal, Sequence, cast
 
 from numpy import dtype, ndarray, object_
 from pandas import DataFrame, Series, concat
@@ -368,7 +368,9 @@ class ShapelyTrackGeometryDataset(TrackGeometryDataset):
 
             tracks_contained.index = tracks_contained.index.map(TrackId)
             for track_id, contains_mask in tracks_contained.to_dict().items():
-                contains_result[track_id].append((_section.id, contains_mask))
+                contains_result[cast(TrackId, track_id)].append(
+                    (_section.id, contains_mask)
+                )
         return contains_result
 
     def as_dict(self) -> dict:
