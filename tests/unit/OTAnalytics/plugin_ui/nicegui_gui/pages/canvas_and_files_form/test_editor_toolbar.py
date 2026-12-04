@@ -2,7 +2,11 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from OTAnalytics.application.resources.resource_manager import ResourceManager
+from OTAnalytics.application.resources.resource_manager import (
+    CANCEL_SECTION_GEOMETRY_HOTKEY_VALUE,
+    HotKeys,
+    ResourceManager,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.editor_toolbar import (  # noqa
     DISABLED_CLASS,
     EditorToolbar,
@@ -16,9 +20,23 @@ def buttons(toolbar_ui: MagicMock) -> tuple[MagicMock, MagicMock]:
     return finish, cancel
 
 
-def create_toolbar() -> tuple[EditorToolbar, Mock, Mock]:
+def create_resource_manager() -> Mock:
+    resource_manager = Mock(spec=ResourceManager)
+    resource_manager.get_hotkey.side_effect = lambda key: (
+        CANCEL_SECTION_GEOMETRY_HOTKEY_VALUE
+        if key == HotKeys.CANCEL_SECTION_GEOMETRY_HOTKEY
+        else None
+    )
+    return resource_manager
+
+
+def create_toolbar(
+    on_cancel_key: Mock | None = None,
+) -> tuple[EditorToolbar, Mock, Mock]:
     on_finish, on_cancel = Mock(), Mock()
-    toolbar = EditorToolbar(Mock(spec=ResourceManager), on_finish, on_cancel)
+    toolbar = EditorToolbar(
+        create_resource_manager(), on_finish, on_cancel, on_cancel_key or Mock()
+    )
     toolbar.build()
     return toolbar, on_finish, on_cancel
 
@@ -74,3 +92,21 @@ class TestEditorToolbar:
 
         toolbar.show(True, finish_enabled=True)
         finish.classes.assert_called_with(remove=DISABLED_CLASS)
+
+    def test_cancel_key_on_a_focused_button_runs_the_cancel_key_action(
+        self, toolbar_ui: MagicMock, buttons: tuple[MagicMock, MagicMock]
+    ) -> None:
+        """The page's keyboard handler ignores keys on focused buttons."""
+        on_cancel_key = Mock()
+        create_toolbar(on_cancel_key)
+        row = toolbar_ui.row.return_value.classes.return_value.mark.return_value
+
+        row.on.assert_called_once()
+        event, handler = row.on.call_args.args
+        js_handler = row.on.call_args.kwargs["js_handler"]
+        assert event == "keydown"
+        assert f'e.key === "{CANCEL_SECTION_GEOMETRY_HOTKEY_VALUE}"' in js_handler
+        assert "Enter" not in js_handler
+
+        handler(Mock())
+        on_cancel_key.assert_called_once_with()

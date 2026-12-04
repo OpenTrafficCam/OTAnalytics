@@ -157,7 +157,10 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._overlay: Optional[InteractiveImageLayer] = None
         self._hint: Optional[ui.html] = None
         self._toolbar = EditorToolbar(
-            resource_manager, self._on_finish_action, self._on_cancel_action
+            resource_manager,
+            self._on_finish_action,
+            self._on_cancel_action,
+            self._on_toolbar_cancel_key,
         )
         self._current_image: Optional[Image.Image] = None
         self._current_sections = self._viewmodel.get_all_sections()
@@ -297,6 +300,13 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self.draw_all()
         else:
             self._cancel_action()
+
+    def _on_toolbar_cancel_key(self) -> None:
+        """The cancel key while a button of the toolbar has the keyboard focus,
+        which the page's keyboard handler ignores."""
+        if self._accepts_input():
+            self._on_cancel_key()
+            self.draw_all()
 
     def _handle_geometry_editor_key(self, e: KeyEventArguments) -> None:
         if self._is_hotkey(e, HotKeys.ADD_KNOB_HOTKEY):

@@ -2647,6 +2647,28 @@ class TestCanvasFormActionPill:
         mock_viewmodel.cancel_action.assert_called_once()
         assert canvas_form._current_section is None
 
+    def test_cancel_key_on_a_focused_toolbar_button_cancels_the_editor(
+        self, canvas_form: Any, mock_section: Mock, mock_viewmodel: Mock
+    ) -> None:
+        self.start_crowded_edit(canvas_form, mock_section)
+
+        canvas_form._on_toolbar_cancel_key()
+
+        mock_viewmodel.cancel_action.assert_called_once()
+        assert canvas_form._current_section is None
+        assert not canvas_form._toolbar.is_shown
+
+    def test_cancel_key_on_the_toolbar_is_ignored_while_disabled(
+        self, canvas_form: Any, mock_section: Mock, mock_viewmodel: Mock
+    ) -> None:
+        self.start_crowded_edit(canvas_form, mock_section)
+        canvas_form.disable()
+
+        canvas_form._on_toolbar_cancel_key()
+
+        mock_viewmodel.cancel_action.assert_not_called()
+        assert canvas_form._current_section is not None
+
     def test_pill_stays_inside_the_image(self, canvas_form: Any) -> None:
         self.start_new_section(canvas_form, [(630, 5)])
 

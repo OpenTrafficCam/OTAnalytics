@@ -1,3 +1,4 @@
+import json
 from collections.abc import Awaitable, Callable
 from typing import Final, Optional
 
@@ -5,6 +6,7 @@ from nicegui import ui
 
 from OTAnalytics.application.resources.resource_manager import (
     CanvasKeys,
+    HotKeys,
     ResourceManager,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.test_constants import TEST_ID
@@ -19,13 +21,18 @@ TOOLBAR_HEIGHT_PROPERTY: Final = "--ota-editor-toolbar-height"
 DISABLED_CLASS = "disabled"
 FINISH_ICON = "check"
 CANCEL_ICON = "close"
+# The page's keyboard handler ignores keys while a button has the focus. The row
+# reports the editor's cancel key of its focused buttons. Enter and Space still
+# click the focused button.
+CANCEL_KEY_JS = "(e) => {{ if (e.key === {key}) emit(); }}"
 
 
 class EditorToolbar:
     """Finish and cancel below the image, for when the pill finds no place.
 
     The row is always there, so that showing the buttons does not resize the
-    image. The buttons run the same actions as the pill.
+    image. The buttons run the same actions as the pill. The editor's cancel key
+    still cancels while one of the buttons has the keyboard focus.
     """
 
     def __init__(
@@ -33,10 +40,12 @@ class EditorToolbar:
         resource_manager: ResourceManager,
         on_finish: Callable[[], Awaitable[None]],
         on_cancel: Callable[[], None],
+        on_cancel_key: Callable[[], None],
     ) -> None:
         self._resource_manager = resource_manager
         self._on_finish = on_finish
         self._on_cancel = on_cancel
+        self._on_cancel_key = on_cancel_key
         self._finish_button: Optional[ui.button] = None
         self._cancel_button: Optional[ui.button] = None
         self._shown = False
@@ -46,7 +55,17 @@ class EditorToolbar:
         return self._shown
 
     def build(self) -> None:
-        with ui.row().classes(TOOLBAR_CLASS).mark(MARKER_EDITOR_TOOLBAR):
+        row = ui.row().classes(TOOLBAR_CLASS).mark(MARKER_EDITOR_TOOLBAR)
+        cancel_key = self._resource_manager.get_hotkey(
+            HotKeys.CANCEL_SECTION_GEOMETRY_HOTKEY
+        )
+        if cancel_key:
+            row.on(
+                "keydown",
+                lambda _: self._on_cancel_key(),
+                js_handler=CANCEL_KEY_JS.format(key=json.dumps(cancel_key)),
+            )
+        with row:
             self._finish_button = self._button(
                 CanvasKeys.BUTTON_FINISH_SECTION,
                 CanvasKeys.TOOLTIP_FINISH_SECTION,
