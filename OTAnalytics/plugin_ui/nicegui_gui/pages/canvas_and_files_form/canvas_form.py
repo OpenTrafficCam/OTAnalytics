@@ -60,8 +60,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     open_area,
     ring_half_at,
     segment_midpoints,
-    shift_knob_backward,
-    shift_knob_forward,
+    shift_knob,
     shift_target_index,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.test_constants import TEST_ID
@@ -462,10 +461,10 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
     def _shift_selected_knob(self, forward: bool) -> None:
         if self._selected_knob_index is None:
             return
-        shift = shift_knob_forward if forward else shift_knob_backward
-        self._edit_temporary, self._selected_knob_index = shift(
+        self._edit_temporary, self._selected_knob_index = shift_knob(
             self._edit_temporary,
             self._selected_knob_index,
+            forward,
             self._edit_is_area_section,
         )
         self.draw_all()
@@ -812,10 +811,12 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         index = self._selected_knob_index
         if self._shift_hovered_forward is None or index is None:
             return ""
-        shift = (
-            shift_knob_forward if self._shift_hovered_forward else shift_knob_backward
+        coordinates, _ = shift_knob(
+            self._edit_temporary,
+            index,
+            self._shift_hovered_forward,
+            self._edit_is_area_section,
         )
-        coordinates, _ = shift(self._edit_temporary, index, self._edit_is_area_section)
         current = list(self._edit_temporary)
         if self._edit_is_area_section and current:
             current.append(current[0])
@@ -856,18 +857,15 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         the latest one. A segment that does not exist anymore or whose midpoint is
         not where the press was is ignored.
         """
-        midpoints = segment_midpoints(self._edit_temporary, self._edit_is_area_section)
-        if not 0 <= segment < len(midpoints) or (
-            closest_knob_index(
-                [midpoints[segment]], press, self._px(MIDPOINT_CATCH_RADIUS)
-            )
-            is None
-        ):
-            return
         coordinates, index = insert_knob_at_segment(
             self._edit_temporary, segment, self._edit_is_area_section
         )
-        if index is None:
+        if index is None or (
+            closest_knob_index(
+                [coordinates[index]], press, self._px(MIDPOINT_CATCH_RADIUS)
+            )
+            is None
+        ):
             return
         self._edit_temporary, self._selected_knob_index = coordinates, index
         self._hovered_knob_index = None

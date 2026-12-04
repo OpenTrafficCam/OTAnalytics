@@ -10,8 +10,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     minimum_knob_count,
     open_area,
     ring_half_at,
-    shift_knob_backward,
-    shift_knob_forward,
+    shift_knob,
     shift_target_index,
 )
 
@@ -154,37 +153,37 @@ class TestInsertKnob:
 
 class TestShiftKnob:
     def test_shift_forward(self) -> None:
-        coordinates, index = shift_knob_forward(LINE, 0, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 0, forward=True, is_area_section=False)
 
         assert coordinates == [(10, 0), (0, 0), (20, 0)]
         assert index == 1
 
     def test_shift_forward_at_end_of_line_is_ignored(self) -> None:
-        coordinates, index = shift_knob_forward(LINE, 2, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 2, forward=True, is_area_section=False)
 
         assert coordinates == LINE
         assert index == 2
 
     def test_shift_forward_at_end_of_area_wraps_around(self) -> None:
-        coordinates, index = shift_knob_forward(SQUARE, 3, is_area_section=True)
+        coordinates, index = shift_knob(SQUARE, 3, forward=True, is_area_section=True)
 
         assert coordinates == [(0, 10), (10, 0), (10, 10), (0, 0)]
         assert index == 0
 
     def test_shift_backward(self) -> None:
-        coordinates, index = shift_knob_backward(LINE, 2, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 2, forward=False, is_area_section=False)
 
         assert coordinates == [(0, 0), (20, 0), (10, 0)]
         assert index == 1
 
     def test_shift_backward_at_start_of_line_is_ignored(self) -> None:
-        coordinates, index = shift_knob_backward(LINE, 0, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 0, forward=False, is_area_section=False)
 
         assert coordinates == LINE
         assert index == 0
 
     def test_shift_backward_at_start_of_area_wraps_around(self) -> None:
-        coordinates, index = shift_knob_backward(SQUARE, 0, is_area_section=True)
+        coordinates, index = shift_knob(SQUARE, 0, forward=False, is_area_section=True)
 
         assert coordinates == [(0, 10), (10, 0), (10, 10), (0, 0)]
         assert index == 3

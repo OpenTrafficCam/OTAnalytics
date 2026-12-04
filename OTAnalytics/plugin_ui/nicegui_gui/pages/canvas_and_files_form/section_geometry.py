@@ -83,12 +83,12 @@ def _squared_distance_to_segment(start: Point, end: Point, point: Point) -> floa
     return (closest[0] - point[0]) ** 2 + (closest[1] - point[1]) ** 2
 
 
-def _segments(coordinates: list[Point], is_area_section: bool) -> list[int]:
+def _segments(coordinates: list[Point], is_area_section: bool) -> range:
     """Indices of the start knobs of all segments of a section."""
     number_of_segments = len(coordinates) - 1
     if is_area_section and len(coordinates) > 2:
         number_of_segments = len(coordinates)
-    return list(range(max(number_of_segments, 0)))
+    return range(max(number_of_segments, 0))
 
 
 def insert_index(coordinates: list[Point], point: Point, is_area_section: bool) -> int:
@@ -117,20 +117,30 @@ def insert_index(coordinates: list[Point], point: Point, is_area_section: bool) 
     return closest_segment + 1
 
 
+def segment_midpoint(
+    coordinates: list[Point], segment: int, is_area_section: bool
+) -> Point | None:
+    """Midpoint between knob segment and the next one. None if there is no such
+    segment. For areas, the last segment closes the area.
+    """
+    # Constant time, as a range checks its bounds only
+    if segment not in _segments(coordinates, is_area_section):
+        return None
+    start = coordinates[segment]
+    end = coordinates[(segment + 1) % len(coordinates)]
+    return (start[0] + end[0]) // 2, (start[1] + end[1]) // 2
+
+
 def segment_midpoints(coordinates: list[Point], is_area_section: bool) -> list[Point]:
     """Midpoints of all segments. The midpoint at index i lies between knob i and i+1.
 
     For areas, the last midpoint lies on the closing segment.
     """
-    return [
-        (
-            (coordinates[index][0] + coordinates[(index + 1) % len(coordinates)][0])
-            // 2,
-            (coordinates[index][1] + coordinates[(index + 1) % len(coordinates)][1])
-            // 2,
-        )
-        for index in _segments(coordinates, is_area_section)
-    ]
+    midpoints = (
+        segment_midpoint(coordinates, segment, is_area_section)
+        for segment in _segments(coordinates, is_area_section)
+    )
+    return [midpoint for midpoint in midpoints if midpoint is not None]
 
 
 def insert_knob_at_segment(
@@ -140,11 +150,11 @@ def insert_knob_at_segment(
 
     The index is None if there is no such segment.
     """
-    midpoints = segment_midpoints(coordinates, is_area_section)
-    if not 0 <= segment < len(midpoints):
+    midpoint = segment_midpoint(coordinates, segment, is_area_section)
+    if midpoint is None:
         return list(coordinates), None
     new_coordinates = list(coordinates)
-    new_coordinates.insert(segment + 1, midpoints[segment])
+    new_coordinates.insert(segment + 1, midpoint)
     return new_coordinates, segment + 1
 
 
@@ -167,39 +177,18 @@ def _swap(coordinates: list[Point], index: int, other: int) -> list[Point]:
     return new_coordinates
 
 
-def shift_knob_forward(
-    coordinates: list[Point], index: int, is_area_section: bool
+def shift_knob(
+    coordinates: list[Point], index: int, forward: bool, is_area_section: bool
 ) -> tuple[list[Point], int]:
-    """Move the knob at index one position forward in the order of knobs.
+    """Swap the knob at index with its neighbour in the given direction.
 
-    The last knob of an area wraps around to the start. The last knob of a line
-    section cannot be moved forward.
+    Returns the new coordinates and the new index of the knob. The knob keeps its
+    position if it cannot be shifted in that direction, see shift_target_index.
     """
-    if not 0 <= index < len(coordinates):
+    target = shift_target_index(len(coordinates), index, forward, is_area_section)
+    if target is None:
         return list(coordinates), index
-    if index == len(coordinates) - 1:
-        if not is_area_section:
-            return list(coordinates), index
-        return _swap(coordinates, index, 0), 0
-    return _swap(coordinates, index, index + 1), index + 1
-
-
-def shift_knob_backward(
-    coordinates: list[Point], index: int, is_area_section: bool
-) -> tuple[list[Point], int]:
-    """Move the knob at index one position backward in the order of knobs.
-
-    The first knob of an area wraps around to the end. The first knob of a line
-    section cannot be moved backward.
-    """
-    if not 0 <= index < len(coordinates):
-        return list(coordinates), index
-    if index == 0:
-        if not is_area_section:
-            return list(coordinates), index
-        last = len(coordinates) - 1
-        return _swap(coordinates, index, last), last
-    return _swap(coordinates, index, index - 1), index - 1
+    return _swap(coordinates, index, target), target
 
 
 def delete_knob(
@@ -220,6 +209,9 @@ def shift_target_index(
 ) -> int | None:
     """Index of the knob that swaps its position with the knob at index when it is
     shifted. None if the knob cannot be shifted in that direction.
+
+    The last knob of an area shifts forward to the start, the first one backward
+    to the end. The ends of a line section cannot be shifted outwards.
     """
     if not 0 <= index < count:
         return None
