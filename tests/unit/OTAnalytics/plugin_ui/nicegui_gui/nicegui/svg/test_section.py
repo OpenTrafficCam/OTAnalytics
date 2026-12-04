@@ -3,7 +3,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.section import SectionShape
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.section_resources import (
     SectionResource,
 )
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Text
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Text, Viewport
 
 
 class TestText:
@@ -13,7 +13,7 @@ class TestText:
         assert svg == (
             '<g transform="translate(5 30)"><g class="ota-scaled ota-chip">'
             '<g transform="translate(8 -30)">'
-            '<rect width="51" height="22" rx="6"/>'
+            '<rect width="51" height="22" rx="6"></rect>'
             '<text x="8" y="15">North</text></g></g></g>'
         )
 
@@ -23,6 +23,57 @@ class TestText:
         assert "&lt;b&gt;&amp;" in svg
         assert "<b>" not in svg
         assert 'width="44"' in svg
+
+    def test_chip_stays_above_and_right_inside_the_viewport(self) -> None:
+        text = Text(x=100, y=100, text="North")
+
+        assert text.offset(Viewport(640, 480, 1)) == (8, -30)
+
+    def test_chip_moves_below_a_point_near_the_top(self) -> None:
+        """Above, the text would be outside of the svg."""
+        text = Text(x=100, y=12, text="North")
+
+        assert text.offset(Viewport(640, 480, 1)) == (8, 8)
+
+    def test_chip_moves_left_of_a_point_near_the_right_edge(self) -> None:
+        text = Text(x=620, y=100, text="North")
+
+        assert text.offset(Viewport(640, 480, 1)) == (-59, -30)
+
+    def test_chip_offset_is_in_screen_pixels(self) -> None:
+        """At 2 image pixels per screen pixel, 30 screen pixels above is 60."""
+        text = Text(x=100, y=50, text="North")
+
+        assert text.offset(Viewport(640, 480, 2)) == (8, 8)
+
+    def test_long_name_is_shortened_to_the_viewport(self) -> None:
+        text = Text(x=100, y=100, text="W" * 28)
+        viewport = Viewport(160, 480, 1)
+
+        shown = text.shown_text(viewport)
+        assert shown == "W" * 19 + "…"
+        assert text.width(viewport) <= 160
+        assert 0 <= 100 + text.offset(viewport)[0] <= 160 - text.width(viewport)
+
+    def test_shortened_name_is_shown_in_full_as_tooltip(self) -> None:
+        svg = Text(x=10, y=100, text="W" * 28).to_svg(Viewport(160, 480, 1))
+
+        assert f"<title>{'W' * 28}</title></rect>" in svg
+
+    def test_name_that_fits_has_no_tooltip(self) -> None:
+        svg = Text(x=10, y=100, text="North").to_svg(Viewport(640, 480, 1))
+
+        assert "<title>" not in svg
+
+    def test_chip_stays_inside_a_small_viewport(self) -> None:
+        text = Text(x=10, y=10, text="North")
+
+        offset_x, offset_y = text.offset(Viewport(60, 30, 1))
+
+        assert 10 + offset_x >= 0
+        assert 10 + offset_x + text.width(Viewport(60, 30, 1)) <= 60
+        assert 10 + offset_y >= 0
+        assert 10 + offset_y + 22 <= 30
 
 
 class TestSectionShape:

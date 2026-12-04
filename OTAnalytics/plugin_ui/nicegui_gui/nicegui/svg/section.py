@@ -4,7 +4,7 @@ from html import escape
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.polygon import Polygon
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.polyline import Polyline
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.primitives import Point, dot
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Text
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Text, Viewport
 
 SHAPE_PARTS = ["glow", "casing", "line"]
 
@@ -50,7 +50,8 @@ class SectionShape:
             sum(y for _, y in self.points) / count,
         )
 
-    def to_svg(self) -> str:
+    def to_svg(self, viewport: Viewport | None = None) -> str:
+        """The viewport keeps the name chip inside the displayed image."""
         shape = self.shape
         parts = [shape.to_svg(part) for part in SHAPE_PARTS]
         if self.show_points:
@@ -58,7 +59,7 @@ class SectionShape:
                 parts.append(dot(x, y, "pt-ring"))
                 parts.append(dot(x, y, "pt", f"{self.id}-{index}"))
         if self.name and self.points:
-            parts.append(Text(*self.chip_anchor(), self.name).to_svg())
+            parts.append(Text(*self.chip_anchor(), self.name).to_svg(viewport))
         return (
             f'<g id="{escape(self.id)}" class="{self.classes()}">'
             + "".join(parts)

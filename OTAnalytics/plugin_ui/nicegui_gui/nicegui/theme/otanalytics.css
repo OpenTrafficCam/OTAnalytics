@@ -1012,13 +1012,24 @@ body:has(.ota-app) {
     fill: var(--pri);
     stroke: var(--sage);
     stroke-width: 1;
+    cursor: default;
+    pointer-events: all;
 }
 
+/* The chip's background catches the mouse, so its tooltip shows the full name
+   of a shortened label. While editing, clicks pass through it to the image like
+   through the sections, so a point can be added below it. */
+.ota-focus .ota-chip rect {
+    pointer-events: none;
+}
+
+/* Monospace, so text.py knows the width of the name: 0.6em per character,
+   6.6px at 11px. The bundled regular weight keeps that width, a synthesized
+   bold one may not. */
 .ota-chip text {
     fill: #fff;
     stroke: none;
-    font-size: 12px;
-    font-weight: 600;
+    font: 400 11px var(--ota-font-mono);
 }
 
 .ota-section:hover .ota-chip rect {

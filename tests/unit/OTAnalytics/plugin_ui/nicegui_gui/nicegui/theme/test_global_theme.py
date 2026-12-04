@@ -52,6 +52,13 @@ class TestCanvasOverlayStylesheet:
     def test_focus_mode_shows_crosshair_on_the_canvas_image(self) -> None:
         assert "cursor: crosshair" in css_rule(".ota-canvas:has(> .ota-focus) > img")
 
+    def test_name_chip_shows_its_tooltip_on_hover(self) -> None:
+        """The overlay ignores the mouse, unless an element asks for it."""
+        assert "pointer-events: all" in css_rule(".ota-chip rect")
+
+    def test_name_chip_lets_clicks_through_while_editing(self) -> None:
+        assert "pointer-events: none" in css_rule(".ota-focus .ota-chip rect")
+
     def test_uses_every_measurement_shared_with_the_canvas(self) -> None:
         css = Path(STYLESHEET).read_text(encoding="utf-8")
 

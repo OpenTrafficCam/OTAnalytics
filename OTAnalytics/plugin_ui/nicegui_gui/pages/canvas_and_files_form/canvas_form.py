@@ -55,6 +55,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.shift_ring import (
     HALF_GAP,
     ShiftRing,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Viewport
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geometry import (  # noqa
     Point,
     close_area,
@@ -378,9 +379,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         if float(detail) == self._screen_scale:
             return
         self._screen_scale = float(detail)
-        # The pill and the shift ring are placed and hit-tested in image pixels.
-        if self._is_editor_active():
-            self.draw_all()
+        # The name chips, the pill and the shift ring are placed and hit-tested in
+        # image pixels.
+        self.draw_all()
 
     def _install_browser_scripts(self) -> None:
         """Install the scale observer and the pointer guard of the overlay."""
@@ -620,7 +621,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             midpoints = self._shown_midpoints()
             self._overlay.content = (
                 self._dim_svg()
-                + self._sections.to_svg()
+                + self._sections.to_svg(self._viewport())
                 + self._flows.to_svg(stale=self._flows_outdated)
                 + self._edit_geometry(midpoints)
                 + self._new_section_svg()
@@ -782,6 +783,12 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         dx = max(abs(obstacle[0] - center[0]) - half_width, 0)
         dy = max(abs(obstacle[1] - center[1]) - half_height, 0)
         return dx**2 + dy**2 < radius**2
+
+    def _viewport(self) -> Viewport | None:
+        width, height = self._image_size()
+        if not width or not height:
+            return None
+        return Viewport(width, height, self._screen_scale)
 
     def _image_size(self) -> tuple[int, int]:
         if self._current_image is None:
