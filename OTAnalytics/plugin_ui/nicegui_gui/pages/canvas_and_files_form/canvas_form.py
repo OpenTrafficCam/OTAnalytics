@@ -1,4 +1,3 @@
-import time
 from collections.abc import Iterable, Mapping
 from html import escape
 from typing import Any, Final, Optional, Self
@@ -24,59 +23,59 @@ from OTAnalytics.domain.track import TrackImage
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.action_pill import (
     CANCEL_SUFFIX,
     FINISH_SUFFIX,
-    ActionPill,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.arrow import Arrow
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.circle import Circle
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.knob import (
-    EDIT_KNOB_ID_PREFIX,
-    Knob,
-)
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line import Line
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.knob import EDIT_KNOB_ID_PREFIX
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line_resources import LineResources
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.measurements import (
-    KNOB_HIT_DIAMETER,
-    MIDPOINT_HOVER_DIAMETER,
-    css_properties,
-)
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.midpoint_circle import MidpointCircle
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.polyline import Polyline
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.primitives import dot
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.measurements import css_properties
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.section import SectionShape
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.section_resources import (
     SectionResource,
-)
-from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.shift_ring import (
-    BACKWARD_SUFFIX,
-    FORWARD_SUFFIX,
-    HALF_GAP,
-    ShiftRing,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Viewport
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.action_placement import (  # noqa
     ActionPillPlacement,
     Obstacle,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.browser_scripts import (  # noqa
+    EDITOR_EVENTS_ONLY_JS,
+    RELEASE_ELSEWHERE_EVENT,
+    SCALE_EVENT,
+    install_browser_scripts,
+)
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.editor_svg import (  # noqa
+    EDIT_ACTION_ID,
+    Tooltips,
+    action_pill_svg,
+    geometry_editor_svg,
+    knob_index_from_element_id,
+    midpoint_index_from_element_id,
+    new_section_svg,
+    shift_half_from_element_id,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.editor_toolbar import (  # noqa
     TOOLBAR_HEIGHT_PROPERTY,
     EditorToolbar,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.geometry_editor import (  # noqa
+    KNOB_CATCH_RADIUS,
+    MIDPOINT_CATCH_RADIUS,
+    GeometryEditor,
+)
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.new_section_builder import (  # noqa
+    NewSectionBuilder,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geometry import (  # noqa
     Point,
     close_area,
-    closest_knob_index,
-    delete_knob,
-    has_enough_knobs,
-    insert_knob,
-    insert_knob_at_segment,
-    is_in_ring,
     minimum_knob_count,
     open_area,
-    segment_midpoints,
-    shift_knob,
-    shift_target_index,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.test_constants import TEST_ID
+
+# Used by the acceptance tests to find the knobs
+__all__ = ["CanvasForm", "EDIT_KNOB_ID_PREFIX"]
 
 MARKER_INTERACTIVE_IMAGE = "marker-interactive-image"
 
@@ -95,102 +94,16 @@ NOTIFICATION_TYPE_WARNING: Final = "warning"
 IMAGE_X = "image_x"
 IMAGE_Y = "image_y"
 ELEMENT_ID = "element_id"
-
-NEW_SECTION_ID = "new-section-id"
-RUBBER_ID = "rubber"
-# In screen pixels, the hit areas the browser uses, see measurements.py
-KNOB_CATCH_RADIUS: Final = KNOB_HIT_DIAMETER / 2
-MIDPOINT_CATCH_RADIUS: Final = MIDPOINT_HOVER_DIAMETER / 2
-EDIT_MIDPOINT_ID_PREFIX = "edit-mid-"
-EDIT_SHIFT_ID: Final = "edit-shift"
-EDIT_ACTION_ID: Final = "edit-action"
-# Elements of the editor, which the browser reports to the server
-EDITOR_ELEMENT_PREFIXES: Final = (
-    EDIT_KNOB_ID_PREFIX,
-    EDIT_MIDPOINT_ID_PREFIX,
-    f"{EDIT_SHIFT_ID}-",
-    f"{EDIT_ACTION_ID}-",
-)
-# Sizes of the affordances in screen pixels, see otanalytics.css
-SHIFT_RING_INNER_RADIUS: Final = 18
-SHIFT_RING_OUTER_RADIUS: Final = 42
-SHIFT_RING_IDLE_SECONDS: Final = 0.3
 SHIFT_RING_POLL_SECONDS: Final = 0.1
-SCALE_EVENT = "scalechange"
-RELEASE_ELSEWHERE_EVENT = "editorrelease"
 
 # Styled by otanalytics.css
 CANVAS_CLASS = "ota-canvas"
 OVERLAY_CLASS = "ota-overlay"
 FOCUS_CLASS = "ota-focus"
 HINT_CLASS = "ota-hint"
-GHOST_CLASS = "ota-ghost"
 HINT_TEXT = "Drag points · + add · Del remove · Enter finish · Esc cancel"
 NEW_LINE_SECTION_NAME = "New line section"
 NEW_AREA_NAME = "New area"
-# Items sized in screen pixels are scaled by --ota-s, the image pixels per
-# screen pixel of the overlay.
-# Recomputed when the overlay is resized or the image size changes. Installed
-# once per svg, as it runs again on every reconnect.
-SCALE_OBSERVER_JS = """{{
-const svg = getHtmlElement({id})?.querySelector('svg');
-if (svg && !svg.otaScale) {{
-  svg.otaScale = () => {{
-    if (svg.clientWidth > 0) {{
-      const scale = svg.viewBox.baseVal.width / svg.clientWidth;
-      svg.style.setProperty('--ota-s', scale);
-      getHtmlElement({id}).dispatchEvent(
-        new CustomEvent("scalechange", {{ detail: scale }})
-      );
-    }}
-  }};
-  new ResizeObserver(svg.otaScale).observe(svg);
-  new MutationObserver(svg.otaScale).observe(svg, {{ attributeFilter: ['viewBox'] }});
-  svg.otaScale();
-}}
-}}"""
-# Guards the pointer input of the editor. Installed once per svg, like the scale
-# observer.
-# - Only the primary button presses the editor's elements. A press with another
-#   button is stopped before it reaches the svg's listeners, so that e.g. a right
-#   click on the pill's cancel button reaches the context menu, which finishes.
-# - A release that neither the image nor an editor element of the svg reports,
-#   e.g. outside of the canvas, and every cancelled pointer are reported as
-#   "editorrelease", so that a dragged knob does not keep following the mouse.
-POINTER_GUARD_JS = """{{
-const svg = getHtmlElement({id})?.querySelector('svg');
-if (svg && !svg.otaPointerGuard) {{
-  svg.otaPointerGuard = true;
-  const prefixes = {prefixes};
-  const isEditorElement = (target) => svg.contains(target)
-    && prefixes.some((prefix) => target.id?.startsWith(prefix));
-  svg.addEventListener('pointerdown', (e) => {{
-    if (e.button !== 0) e.stopImmediatePropagation();
-  }}, true);
-  const release = (e) => {{
-    if (!svg.isConnected) {{
-      window.removeEventListener('pointerup', release, true);
-      window.removeEventListener('pointercancel', release, true);
-      return;
-    }}
-    const cancelled = e.type === 'pointercancel';
-    const image = getHtmlElement({canvas_id})?.querySelector(':scope > img');
-    if (!cancelled && (e.target === image || isEditorElement(e.target))) return;
-    getHtmlElement({id})?.dispatchEvent(
-      new CustomEvent("editorrelease", {{ detail: cancelled }})
-    );
-  }};
-  window.addEventListener('pointerup', release, true);
-  window.addEventListener('pointercancel', release, true);
-}}
-}}"""
-# Only the elements of the editor need the svg pointer events. Dropping all others
-# in the browser avoids sending every mouse movement over a section to the server.
-EDITOR_EVENTS_ONLY_JS = (
-    "(e) => { "
-    f"if ({list(EDITOR_ELEMENT_PREFIXES)}.some("
-    "(prefix) => e.element_id?.startsWith(prefix))) emit(e); }"
-)
 
 
 def circle_to_coordinates(circles: Iterable[Circle]) -> list[tuple[int, int]]:
@@ -221,53 +134,18 @@ def svg_event_to_point(e: dict) -> Point:
     return to_point(e[IMAGE_X], e[IMAGE_Y])
 
 
-def knob_index_from_element_id(element_id: str | None) -> int | None:
-    if not element_id or not element_id.startswith(EDIT_KNOB_ID_PREFIX):
-        return None
-    try:
-        return int(element_id.removeprefix(EDIT_KNOB_ID_PREFIX))
-    except ValueError:
-        return None
-
-
-def create_knob(
-    index: int,
-    point: Point,
-    is_hovered: bool = False,
-    is_selected: bool = False,
-    is_partner: bool = False,
-    number: int | None = None,
-) -> Knob:
-    """Create a knob of the section geometry editor.
-
-    A hovered or selected knob is active. A selected knob follows the mouse. The
-    partner is the knob that swaps with the selected one in the shift preview.
-    """
-    return Knob(
-        index=index,
-        x=point[0],
-        y=point[1],
-        active=is_hovered or is_selected,
-        moving=is_selected,
-        partner=is_partner,
-        number=number,
-    )
-
-
-def midpoint_index_from_element_id(element_id: str | None) -> int | None:
-    if not element_id or not element_id.startswith(EDIT_MIDPOINT_ID_PREFIX):
-        return None
-    try:
-        return int(element_id.removeprefix(EDIT_MIDPOINT_ID_PREFIX))
-    except ValueError:
-        return None
-
-
 def hint_content(name: str) -> str:
     return f"<i></i><b>Editing {escape(name)}</b>{HINT_TEXT}"
 
 
 class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface):
+    """Background image with the sections and flows drawn on an svg overlay.
+
+    The canvas hosts two editors: the builder of a new section and the editor of
+    an existing section's geometry. It dispatches the mouse and key input to the
+    active editor and draws its state.
+    """
+
     def __init__(
         self,
         viewmodel: ViewModel,
@@ -286,31 +164,16 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._new_sections = self._current_sections
         self._introduce_to_viewmodel()
         self._current_section: Section | None = None
-        self._edit_is_area_section = False
-        self._edit_coordinates: list[Point] = []
-        self._edit_temporary: list[Point] = []
-        self._hovered_knob_index: int | None = None
-        self._selected_knob_index: int | None = None
-        self._dragging = False
-        self._drop_on_release = False
-        self._knob_moved = False
-        self._mouse_position: Point | None = None
+        self._screen_scale = 1.0
+        self._geometry = GeometryEditor(px=self._px)
+        self._builder = NewSectionBuilder()
         self._enabled = True
         self.add_preview_image()
-        self._new_section_points: list[Circle] = []
-        self._preview_point: Point | None = None
-        self._new_section = False
-        self._new_area_section = False
         self._sections: SectionResource = SectionResource({})
         self._flows: LineResources = LineResources({})
         self._flows_outdated = False
         # Track counts shown by the flow table, by flow
         self._flow_counts: dict[FlowId, int] = {}
-        self._screen_scale = 1.0
-        self._shift_anchor: Point | None = None
-        self._shift_hovered_forward: bool | None = None
-        self._last_knob_motion = 0.0
-        self._last_placed_knob: Point | None = None
         # Whether the current press started on an editor element of the svg. The
         # image reports a click for such a press, too, which must be ignored.
         self._press_on_svg = False
@@ -385,28 +248,30 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self.draw_all()
 
     def _install_browser_scripts(self) -> None:
-        """Install the scale observer and the pointer guard of the overlay."""
         if self._overlay is None or self._background_image is None:
             return
-        client = self._overlay.client
-        script = SCALE_OBSERVER_JS.format(
-            id=self._overlay.id
-        ) + POINTER_GUARD_JS.format(
-            id=self._overlay.id,
-            canvas_id=self._background_image.id,
-            prefixes=list(EDITOR_ELEMENT_PREFIXES),
-        )
-        # A reconnect may mount a new svg, which needs its own observer. The
-        # script skips an svg that already has one.
-        client.on_connect(lambda: client.run_javascript(script))
-        if client.has_socket_connection:
-            client.run_javascript(script)
+        install_browser_scripts(self._overlay, self._background_image)
+
+    def _px(self, screen_pixels: float) -> float:
+        """Length in image pixels of a length in screen pixels."""
+        return screen_pixels * self._screen_scale
 
     def _is_editor_active(self) -> bool:
-        return self._new_section or self._current_section is not None
+        return self._builder.active or self._current_section is not None
 
     def _accepts_input(self) -> bool:
         return self._enabled and self._is_editor_active()
+
+    def _tooltips(self) -> Tooltips:
+        get = self._resource_manager.get
+        return Tooltips(
+            finish=get(CanvasKeys.TOOLTIP_FINISH_SECTION),
+            cancel=get(CanvasKeys.TOOLTIP_CANCEL_SECTION),
+            shift_backward=get(CanvasKeys.TOOLTIP_SHIFT_KNOB_BACKWARD),
+            shift_forward=get(CanvasKeys.TOOLTIP_SHIFT_KNOB_FORWARD),
+        )
+
+    # Keys
 
     def _is_hotkey(self, e: KeyEventArguments, hotkey: HotKeys) -> bool:
         return e.key == self._resource_manager.get_hotkey(hotkey)
@@ -427,72 +292,33 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self._handle_geometry_editor_key(e)
 
     def _on_cancel_key(self) -> None:
-        if self._current_section is not None and self._selected_knob_index is not None:
-            self._deselect_knob(revert=True)
+        if self._current_section is not None and self._geometry.selected is not None:
+            self._geometry.deselect(revert=True)
             self.draw_all()
         else:
             self._cancel_action()
 
     def _handle_geometry_editor_key(self, e: KeyEventArguments) -> None:
         if self._is_hotkey(e, HotKeys.ADD_KNOB_HOTKEY):
-            self._add_knob()
+            changed = self._geometry.add_knob()
         elif self._is_hotkey(e, HotKeys.DELETE_KNOB_HOTKEY) or self._is_hotkey(
             e, HotKeys.DELETE_KNOB_ALTERNATIVE_HOTKEY
         ):
-            self._delete_selected_knob()
+            changed = self._geometry.delete_selected()
         elif self._is_hotkey(e, HotKeys.SHIFT_KNOB_BACKWARD_HOTKEY):
-            self._shift_selected_knob(forward=False)
+            changed = self._geometry.shift_selected(forward=False)
         elif self._is_hotkey(e, HotKeys.SHIFT_KNOB_FORWARD_HOTKEY):
-            self._shift_selected_knob(forward=True)
-
-    def _add_knob(self) -> None:
-        """Insert a knob at the mouse position between the closest knobs.
-
-        The new knob is selected and follows the mouse until it is placed by a click.
-        """
-        if self._selected_knob_index is not None or self._mouse_position is None:
-            return
-        self._edit_temporary, self._selected_knob_index = insert_knob(
-            self._edit_temporary, self._mouse_position, self._edit_is_area_section
-        )
-        self._last_knob_motion = time.monotonic()
-        self._hovered_knob_index = None
-        self._dragging = False
-        self.draw_all()
+            changed = self._geometry.shift_selected(forward=True)
+        else:
+            changed = False
+        if changed:
+            self.draw_all()
 
     def _delete_selected_knob(self) -> None:
-        if self._selected_knob_index is None:
-            return
-        self._edit_temporary = delete_knob(
-            self._edit_temporary,
-            self._selected_knob_index,
-            self._edit_is_area_section,
-        )
-        self._commit_edit()
-        self._deselect_knob(revert=False)
-        self.draw_all()
+        if self._geometry.delete_selected():
+            self.draw_all()
 
-    def _shift_selected_knob(self, forward: bool) -> None:
-        if self._selected_knob_index is None:
-            return
-        self._edit_temporary, self._selected_knob_index = shift_knob(
-            self._edit_temporary,
-            self._selected_knob_index,
-            forward,
-            self._edit_is_area_section,
-        )
-        self.draw_all()
-
-    def _commit_edit(self) -> None:
-        self._edit_coordinates = list(self._edit_temporary)
-
-    def _deselect_knob(self, revert: bool) -> None:
-        if revert:
-            self._edit_temporary = list(self._edit_coordinates)
-        self._selected_knob_index = None
-        self._dragging = False
-        self._drop_on_release = False
-        self._knob_moved = False
+    # Finishing and cancelling
 
     async def on_right_click(self, _: Any = None) -> None:
         """Finish the active editor like the save hotkey does."""
@@ -500,7 +326,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             await self._finish_editor()
 
     async def _finish_editor(self) -> None:
-        if self._new_section:
+        if self._builder.active:
             await self._save_new_section()
         elif self._current_section:
             self._save_edit_section()
@@ -511,9 +337,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         The section is only saved if enough points have been added. Otherwise, the
         user is notified and can continue adding points.
         """
-        coordinates = [circle.to_tuple() for circle in self._new_section_points]
-        is_area_section = self._new_area_section
-        if not has_enough_knobs(coordinates, is_area_section):
+        coordinates = self._builder.coordinates()
+        is_area_section = self._builder.is_area
+        if not self._builder.has_enough_points():
             self._notify_not_enough_points(is_area_section)
             return
         self.__reset_editor()
@@ -535,7 +361,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         if self._current_section is None:
             return
         metadata = self._current_section.to_dict()
-        coordinates = close_area(self._edit_temporary, self._edit_is_area_section)
+        coordinates = close_area(self._geometry.temporary, self._geometry.is_area)
         self.__reset_editor()
         self._viewmodel.update_section_coordinates(metadata, coordinates)
 
@@ -558,20 +384,10 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self.draw_all()
 
     def __reset_editor(self) -> None:
-        self._new_section = False
+        self._builder.reset()
         self._current_section = None
-        self._new_section_points = []
-        self._preview_point = None
-        self._reset_geometry_editor()
+        self._geometry.reset()
         self._update_editor_state()
-
-    def _reset_geometry_editor(self) -> None:
-        self._edit_coordinates = []
-        self._edit_temporary = []
-        self._hovered_knob_index = None
-        self._mouse_position = None
-        self._last_placed_knob = None
-        self._deselect_knob(revert=False)
 
     def _update_editor_state(self) -> None:
         self._update_mouse_events()
@@ -592,7 +408,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
     def _editor_name(self) -> str:
         if self._current_section is not None:
             return self._current_section.name
-        return NEW_AREA_NAME if self._new_area_section else NEW_LINE_SECTION_NAME
+        return NEW_AREA_NAME if self._builder.is_area else NEW_LINE_SECTION_NAME
 
     def _update_mouse_events(self) -> None:
         """Subscribe to mouse movements only while an editor is active.
@@ -626,8 +442,10 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             title=title, initial_position=(0, 0)
         )
 
+    # Drawing
+
     def draw_all(self) -> None:
-        self._sync_shift_anchor()
+        self._geometry.sync_shift_ring()
         self._update_shift_ring_timer()
         if self._overlay:
             # Shared by the markers and the placement of the pill
@@ -638,17 +456,50 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
                 + self._sections.to_svg(self._viewport())
                 + self._flows.to_svg(stale=self._flows_outdated)
                 + self._edit_geometry(midpoints)
-                + self._new_section_svg()
-                + self._action_pill_svg(pill_center)
+                + new_section_svg(self._builder)
+                + action_pill_svg(
+                    pill_center, self._is_finish_enabled(), self._tooltips()
+                )
             )
             self._toolbar.show(
                 self._are_actions_shown() and pill_center is None,
                 self._is_finish_enabled(),
             )
 
-    def _px(self, screen_pixels: float) -> float:
-        """Length in image pixels of a length in screen pixels."""
-        return screen_pixels * self._screen_scale
+    def _dim_svg(self) -> str:
+        if self._current_image is None:
+            return ""
+        width, height = self._current_image.size
+        return f'<rect class="ota-dim" width="{width}" height="{height}"/>'
+
+    def _edit_geometry(self, midpoints: list[Point] | None = None) -> str:
+        """The midpoints are the insert points shown, computed if not given."""
+        if self._current_section is None:
+            return ""
+        if midpoints is None:
+            midpoints = self._shown_midpoints()
+        return geometry_editor_svg(
+            self._geometry, self._current_section.id.id, midpoints, self._tooltips()
+        )
+
+    def _shown_midpoints(self) -> list[Point]:
+        """Insert points, shown while a section is edited and no knob moves."""
+        if self._current_section is None:
+            return []
+        return self._geometry.shown_midpoints()
+
+    def _viewport(self) -> Viewport | None:
+        width, height = self._image_size()
+        if not width or not height:
+            return None
+        return Viewport(width, height, self._screen_scale)
+
+    def _image_size(self) -> tuple[int, int]:
+        if self._current_image is None:
+            return 0, 0
+        return self._current_image.size
+
+    # Finish and cancel controls
 
     def _are_actions_shown(self) -> bool:
         """Finish and cancel are always there while editing, except while a knob
@@ -657,27 +508,19 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         A knob moves while it is dragged or picked up. Finishing then would save
         the knob wherever the mouse left it, e.g. under the pill.
         """
-        return self._is_editor_active() and self._selected_knob_index is None
+        return self._is_editor_active() and self._geometry.selected is None
 
     def _is_finish_enabled(self) -> bool:
         """Whether the section can be finished. Finish stays clickable anyway and
         explains how many points are missing."""
-        return not self._new_section or has_enough_knobs(
-            circle_to_coordinates(self._new_section_points), self._new_area_section
-        )
+        return not self._builder.active or self._builder.has_enough_points()
 
     def _action_anchor(self) -> Point | None:
-        """Where the user acted last: the last knob placed or else the last knob.
-
-        A placed knob that was deleted since is no anchor anymore.
-        """
-        if self._new_section and self._new_section_points:
-            return self._new_section_points[-1].to_tuple()
+        """Where the user acted last: the last knob placed or else the last knob."""
+        if self._builder.active and self._builder.points:
+            return self._builder.anchor()
         if self._current_section is not None:
-            if self._last_placed_knob in self._edit_coordinates:
-                return self._last_placed_knob
-            if self._edit_temporary:
-                return self._edit_temporary[-1]
+            return self._geometry.anchor()
         return None
 
     def _action_pill_center(self, midpoints: list[Point] | None = None) -> Point | None:
@@ -694,235 +537,31 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self._action_anchor(), self._action_pill_obstacles(midpoints)
         )
 
-    def _shown_midpoints(self) -> list[Point]:
-        """Insert points, shown while a section is edited and no knob moves."""
-        if self._current_section is None or self._selected_knob_index is not None:
-            return []
-        return segment_midpoints(self._edit_temporary, self._edit_is_area_section)
-
     def _action_pill_obstacles(self, midpoints: list[Point]) -> list[Obstacle]:
         """Centers and radii in image pixels of what the pill must not cover."""
-        if self._new_section:
-            points = circle_to_coordinates(self._new_section_points)
-            return [(point, self._px(KNOB_CATCH_RADIUS)) for point in points]
         knob_radius = self._px(KNOB_CATCH_RADIUS)
+        if self._builder.active:
+            return [(point, knob_radius) for point in self._builder.coordinates()]
         midpoint_radius = self._px(MIDPOINT_CATCH_RADIUS)
-        return [(point, knob_radius) for point in self._edit_temporary] + [
+        return [(point, knob_radius) for point in self._geometry.temporary] + [
             (point, midpoint_radius) for point in midpoints
         ]
 
-    def _viewport(self) -> Viewport | None:
-        width, height = self._image_size()
-        if not width or not height:
-            return None
-        return Viewport(width, height, self._screen_scale)
-
-    def _image_size(self) -> tuple[int, int]:
-        if self._current_image is None:
-            return 0, 0
-        return self._current_image.size
-
-    def _action_pill_svg(self, center: Point | None) -> str:
-        if center is None:
-            return ""
-        return ActionPill(
-            id=EDIT_ACTION_ID,
-            x=center[0],
-            y=center[1],
-            finish_enabled=self._is_finish_enabled(),
-            finish_tooltip=self._resource_manager.get(
-                CanvasKeys.TOOLTIP_FINISH_SECTION
-            ),
-            cancel_tooltip=self._resource_manager.get(
-                CanvasKeys.TOOLTIP_CANCEL_SECTION
-            ),
-        ).to_svg()
-
-    async def handle_svg_pointer_down(self, e: dict) -> None:
-        """Run the action of the pill that was pressed, else select a knob."""
-        if not self._accepts_input():
-            return
-        self._press_on_svg = True
-        element_id = e.get(ELEMENT_ID) or ""
-        if element_id.startswith(f"{EDIT_ACTION_ID}-") and (self._are_actions_shown()):
-            if element_id.endswith(f"-{FINISH_SUFFIX}"):
-                await self._on_finish_action()
-            elif element_id.endswith(f"-{CANCEL_SUFFIX}"):
-                self._on_cancel_action()
-            return
-        self.on_svg_pointer_down(e)
-
-    def _sync_shift_anchor(self) -> None:
-        """Hide the shift ring if no knob is picked up or if it is dragged."""
-        if self._selected_knob_index is None or self._dragging:
-            self._shift_anchor = None
-            self._shift_hovered_forward = None
+    # Shift ring
 
     def _update_shift_ring_timer(self) -> None:
         """Poll for a still mouse only while a picked up knob waits for its ring."""
         if self._shift_ring_timer is None:
             return
-        waiting = (
-            self._selected_knob_index is not None
-            and not self._dragging
-            and self._shift_anchor is None
-        )
+        waiting = self._geometry.is_waiting_for_shift_ring()
         if self._shift_ring_timer.active != waiting:
             self._shift_ring_timer.active = waiting
 
     def _show_shift_ring_when_still(self) -> None:
-        """Show the shift ring around the picked up knob once the mouse is still.
+        if self._geometry.show_shift_ring_when_still():
+            self.draw_all()
 
-        The ring is placed around the knob. While the mouse stays inside the ring,
-        the knob stays where it is so that the buttons of the ring can be reached.
-        """
-        index = self._selected_knob_index
-        if index is None or self._dragging or self._shift_anchor is not None:
-            return
-        if time.monotonic() - self._last_knob_motion < SHIFT_RING_IDLE_SECONDS:
-            return
-        self._shift_anchor = self._edit_temporary[index]
-        self.draw_all()
-
-    def _shift_targets(self) -> dict[bool, int]:
-        """Index of the knob swapped by a shift, for each available direction."""
-        index = self._selected_knob_index
-        if self._shift_anchor is None or index is None:
-            return {}
-        targets = {
-            forward: shift_target_index(
-                len(self._edit_temporary), index, forward, self._edit_is_area_section
-            )
-            for forward in (False, True)
-        }
-        return {
-            forward: target for forward, target in targets.items() if target is not None
-        }
-
-    def _is_in_shift_ring(self, point: Point) -> bool:
-        """Whether the point is on the ring, in its hole or between its halves.
-
-        The geometry is the one drawn by the shift ring, so the knob stays where
-        it is wherever the browser shows the ring.
-        """
-        if self._shift_anchor is None:
-            return False
-        return is_in_ring(
-            self._shift_anchor,
-            point,
-            self._px(SHIFT_RING_OUTER_RADIUS),
-            self._px(HALF_GAP),
-        )
-
-    def _shift_ring_svg(self) -> str:
-        targets = self._shift_targets()
-        if self._shift_anchor is None or not targets:
-            return ""
-
-        def label(forward: bool) -> str | None:
-            if forward not in targets:
-                return None
-            return str(targets[forward] + 1)
-
-        return ShiftRing(
-            id=EDIT_SHIFT_ID,
-            x=self._shift_anchor[0],
-            y=self._shift_anchor[1],
-            inner_radius=SHIFT_RING_INNER_RADIUS,
-            outer_radius=SHIFT_RING_OUTER_RADIUS,
-            backward_label=label(False),
-            forward_label=label(True),
-            backward_tooltip=self._resource_manager.get(
-                CanvasKeys.TOOLTIP_SHIFT_KNOB_BACKWARD
-            ),
-            forward_tooltip=self._resource_manager.get(
-                CanvasKeys.TOOLTIP_SHIFT_KNOB_FORWARD
-            ),
-            hovered_forward=self._shift_hovered_forward,
-        ).to_svg()
-
-    def _shift_partner_index(self) -> int | None:
-        """Knob that swaps with the selected one if the hovered half is clicked."""
-        if self._shift_hovered_forward is None:
-            return None
-        return self._shift_targets().get(self._shift_hovered_forward)
-
-    def _shift_preview_svg(self) -> str:
-        """Section geometry as it would be after shifting in the hovered direction.
-
-        The current geometry is drawn as a ghost below it.
-        """
-        index = self._selected_knob_index
-        if self._shift_hovered_forward is None or index is None:
-            return ""
-        coordinates, _ = shift_knob(
-            self._edit_temporary,
-            index,
-            self._shift_hovered_forward,
-            self._edit_is_area_section,
-        )
-        current = list(self._edit_temporary)
-        if self._edit_is_area_section and current:
-            current.append(current[0])
-        return (
-            Polyline(current).to_svg(GHOST_CLASS)
-            + SectionShape(
-                id=f"{EDIT_SHIFT_ID}-preview",
-                points=coordinates,
-                is_area=self._edit_is_area_section,
-                editing=True,
-                preview=True,
-                show_points=False,
-            ).to_svg()
-        )
-
-    @staticmethod
-    def _shift_half_from_element_id(element_id: str | None) -> bool | None:
-        if element_id == f"{EDIT_SHIFT_ID}-{FORWARD_SUFFIX}":
-            return True
-        if element_id == f"{EDIT_SHIFT_ID}-{BACKWARD_SUFFIX}":
-            return False
-        return None
-
-    @staticmethod
-    def _midpoints_svg(midpoints: list[Point]) -> str:
-        """Affordances to insert a knob. Drawn below the knobs, which win overlaps."""
-        return "".join(
-            MidpointCircle(
-                id=f"{EDIT_MIDPOINT_ID_PREFIX}{index}", x=point[0], y=point[1]
-            ).to_svg()
-            for index, point in enumerate(midpoints)
-        )
-
-    def _insert_knob_at_midpoint(self, segment: int, press: Point) -> None:
-        """Insert a knob at the segment midpoint and pick it up to be dragged.
-
-        The browser may report a segment of an older geometry, before it received
-        the latest one. A segment that does not exist anymore or whose midpoint is
-        not where the press was is ignored.
-        """
-        coordinates, index = insert_knob_at_segment(
-            self._edit_temporary, segment, self._edit_is_area_section
-        )
-        if index is None or (
-            closest_knob_index(
-                [coordinates[index]], press, self._px(MIDPOINT_CATCH_RADIUS)
-            )
-            is None
-        ):
-            return
-        self._edit_temporary, self._selected_knob_index = coordinates, index
-        self._hovered_knob_index = None
-        self._drop_on_release = False
-        self._dragging = True
-        self._knob_moved = False
-        self.draw_all()
-
-    def _dim_svg(self) -> str:
-        if self._current_image is None:
-            return ""
-        width, height = self._current_image.size
-        return f'<rect class="ota-dim" width="{width}" height="{height}"/>'
+    # Flows
 
     def set_flows_outdated(self, outdated: bool) -> None:
         """Dim the flows while their track assignment is out of date."""
@@ -935,64 +574,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._flows.show_counts(self._flow_counts)
         self.draw_all()
 
-    def _new_section_svg(self) -> str:
-        coordinates = circle_to_coordinates(self._new_section_points)
-        svg = ""
-        if len(coordinates) >= 2:
-            svg += SectionShape(
-                id=NEW_SECTION_ID,
-                points=coordinates,
-                is_area=self._new_area_section,
-                editing=True,
-                show_points=False,
-            ).to_svg()
-        if self._new_section_points:
-            points = "".join(
-                dot(point.x, point.y, "pt-ring") + point.to_svg()
-                for point in self._new_section_points
-            )
-            svg += f'<g class="ota-section editing">{points}</g>'
-        if coordinates and self._preview_point:
-            svg += Line(RUBBER_ID, *coordinates[-1], *self._preview_point).to_svg()
-        return svg
-
-    def _edit_geometry(self, midpoints: list[Point] | None = None) -> str:
-        """The midpoints are the insert points shown, computed if not given."""
-        if self._current_section is None:
-            return ""
-        svg = SectionShape(
-            id=f"{self._current_section.id.id}-edit",
-            points=self._edit_temporary,
-            is_area=self._edit_is_area_section,
-            editing=True,
-            show_points=False,
-        ).to_svg()
-        if midpoints is None:
-            midpoints = self._shown_midpoints()
-        svg += self._midpoints_svg(midpoints)
-        svg += self._shift_preview_svg()
-        partner = self._shift_partner_index()
-        selected = self._selected_knob_index
-        # The preview numbers the knobs in their new order.
-        numbers = (
-            {}
-            if partner is None or selected is None
-            else {
-                selected: partner + 1,
-                partner: selected + 1,
-            }
-        )
-        for index, point in enumerate(self._edit_temporary):
-            knob = create_knob(
-                index,
-                point,
-                is_hovered=index == self._hovered_knob_index,
-                is_selected=index == selected,
-                is_partner=index == partner,
-                number=numbers.get(index),
-            )
-            svg += knob.to_svg()
-        return svg + self._shift_ring_svg()
+    # Mouse input
 
     def on_mouse(self, e: events.MouseEventArguments) -> None:
         """Dispatch mouse events of the interactive image."""
@@ -1015,123 +597,53 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
                 self._on_pointer_down(e)
 
     def _on_move(self, point: Point, element_id: str | None = None) -> None:
-        """Handle a mouse movement over the element the browser reports, if any.
-
-        The half of the shift ring the browser reports chooses the preview.
-        Anywhere else inside the ring, e.g. in its center, between its halves or on
-        an unavailable half, the knob stays where it is without a preview.
-        """
-        if self._new_section:
-            self._preview_point = point
+        """Handle a mouse movement over the element the browser reports, if any."""
+        if self._builder.active:
+            self._builder.preview_point = point
             self.draw_all()
         elif self._current_section is not None:
-            self._mouse_position = point
-            if self._selected_knob_index is not None:
-                self._last_knob_motion = time.monotonic()
-                reported = self._shift_half_from_element_id(element_id)
-                if reported is not None and reported not in self._shift_targets():
-                    reported = None
-                if reported is not None or self._is_in_shift_ring(point):
-                    changed = reported != self._shift_hovered_forward
-                    self._shift_hovered_forward = reported
-                    if changed:
-                        self.draw_all()
-                else:
-                    self._shift_anchor = None
-                    self._shift_hovered_forward = None
-                    self._move_selected_knob(point)
-            else:
-                self._hover_knob(point)
-
-    def _move_selected_knob(self, point: Point) -> None:
-        if self._selected_knob_index is None:
-            return
-        self._edit_temporary[self._selected_knob_index] = point
-        if self._dragging:
-            self._knob_moved = True
-        self.draw_all()
-
-    def _hover_knob(self, point: Point) -> None:
-        hovered = closest_knob_index(
-            self._edit_temporary, point, self._px(KNOB_CATCH_RADIUS)
-        )
-        if hovered != self._hovered_knob_index:
-            self._hovered_knob_index = hovered
-            self.draw_all()
+            if self._geometry.move(point, shift_half_from_element_id(element_id)):
+                self.draw_all()
 
     def _on_release(self, point: Point) -> None:
-        """Place the selected knob if it was dragged or picked up before."""
-        if self._current_section is None or not self._dragging:
-            return
-        self._dragging = False
-        if self._selected_knob_index is None:
-            return
-        if self._knob_moved or self._drop_on_release:
-            self._place_selected_knob(point)
-        self.draw_all()
+        if self._current_section is not None and self._geometry.release(point):
+            self.draw_all()
 
     def _on_canvas_click(self, point: Point) -> None:
-        if self._is_in_shift_ring(point):
-            return
-        if self._selected_knob_index is not None and not self._dragging:
-            self._place_selected_knob(point)
+        if self._geometry.click(point):
             self.draw_all()
-
-    def _place_selected_knob(self, point: Point) -> None:
-        index = self._selected_knob_index
-        if index is None:
-            return
-        self._edit_temporary[index] = point
-        self._last_placed_knob = point
-        self._commit_edit()
-        self._deselect_knob(revert=False)
-        self._hovered_knob_index = index
 
     def _on_pointer_down(self, e: events.MouseEventArguments) -> None:
-        if self._new_section:
-            self._new_section_points.append(
-                Circle(
-                    id=f"new_point-{len(self._new_section_points)}",
-                    x=round(e.image_x),
-                    y=round(e.image_y),
-                )
-            )
+        if self._builder.active:
+            self._builder.add_point(e.image_x, e.image_y)
             self.draw_all()
+
+    async def handle_svg_pointer_down(self, e: dict) -> None:
+        """Run the action of the pill that was pressed, else select a knob."""
+        if not self._accepts_input():
+            return
+        self._press_on_svg = True
+        element_id = e.get(ELEMENT_ID) or ""
+        if element_id.startswith(f"{EDIT_ACTION_ID}-") and (self._are_actions_shown()):
+            if element_id.endswith(f"-{FINISH_SUFFIX}"):
+                await self._on_finish_action()
+            elif element_id.endswith(f"-{CANCEL_SUFFIX}"):
+                self._on_cancel_action()
+            return
+        self.on_svg_pointer_down(e)
 
     def on_svg_pointer_down(self, e: dict) -> None:
         """Select a knob of the edited section or pick up the selected knob."""
         if self._current_section is None or not self._enabled:
             return
-        point = svg_event_to_point(e)
-        self._mouse_position = point
-        self._last_knob_motion = time.monotonic()
-        shift_forward = self._shift_half_from_element_id(e.get(ELEMENT_ID))
-        if shift_forward in self._shift_targets():
-            self._shift_selected_knob(forward=bool(shift_forward))
-            return
-        segment = midpoint_index_from_element_id(e.get(ELEMENT_ID))
-        if segment is not None and self._selected_knob_index is None:
-            self._insert_knob_at_midpoint(segment, point)
-            return
-        if self._selected_knob_index is None:
-            index = knob_index_from_element_id(e.get(ELEMENT_ID))
-            if index is None:
-                index = closest_knob_index(
-                    self._edit_temporary, point, self._px(KNOB_CATCH_RADIUS)
-                )
-            if index is None:
-                return
-            self._selected_knob_index = index
-            self._drop_on_release = False
-        elif self._is_in_shift_ring(point):
-            # The knob is shown at the ring's center. A press in the hole or on
-            # an unavailable half must not drop it somewhere else.
-            return
-        else:
-            self._drop_on_release = True
-        self._dragging = True
-        self._knob_moved = False
-        self.draw_all()
+        element_id = e.get(ELEMENT_ID)
+        if self._geometry.press(
+            svg_event_to_point(e),
+            knob=knob_index_from_element_id(element_id),
+            shift_half=shift_half_from_element_id(element_id),
+            segment=midpoint_index_from_element_id(element_id),
+        ):
+            self.draw_all()
 
     def on_svg_pointer_move(self, e: dict) -> None:
         if self._accepts_input():
@@ -1148,16 +660,13 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         pointer. A released knob stays where it was shown last, as the mouse left
         the image there. A cancelled drag reverts the knob.
         """
-        if not self._accepts_input() or not self._dragging:
+        if not self._accepts_input():
             return
         detail = e.args.get("detail") if isinstance(e.args, dict) else e.args
-        index = self._selected_knob_index
-        if detail is True or index is None:
-            self._deselect_knob(revert=True)
-        else:
-            self._dragging = False
-            self._place_selected_knob(self._edit_temporary[index])
-        self.draw_all()
+        if self._geometry.release_elsewhere(cancelled=detail is True):
+            self.draw_all()
+
+    # Background image
 
     def update_background(self, image: TrackImage) -> None:
         self._current_image = image.as_image()
@@ -1193,6 +702,8 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         if self._background_image:
             self._background_image.set_source("")
 
+    # AbstractCanvas
+
     def load_sections(self) -> None:
         self._viewmodel.refresh_items_on_canvas()
 
@@ -1224,19 +735,16 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         hovered_knob_style: dict | None = None,
         is_area_section: bool = False,
     ) -> None:
-        self._new_section = False
-        self._new_section_points = []
-        self._preview_point = None
-        self._reset_geometry_editor()
+        self._builder.reset()
         self._enabled = True
         self._current_section = section
-        self._edit_is_area_section = is_area_section
-        coordinates = [
-            to_point(coordinate.x, coordinate.y)
-            for coordinate in section.get_coordinates()
-        ]
-        self._edit_coordinates = open_area(coordinates, is_area_section)
-        self._edit_temporary = list(self._edit_coordinates)
+        self._geometry.start(
+            [
+                to_point(coordinate.x, coordinate.y)
+                for coordinate in section.get_coordinates()
+            ],
+            is_area_section,
+        )
         self._update_editor_state()
         self._release_focus()
         self.draw_all()
@@ -1281,11 +789,8 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
     ) -> None:
         self._enabled = True
         self._current_section = None
-        self._reset_geometry_editor()
-        self._new_section = True
-        self._new_area_section = is_area_section
-        self._new_section_points = []
-        self._preview_point = None
+        self._geometry.reset()
+        self._builder.start(is_area_section)
         self._update_editor_state()
         self._release_focus()
         self.draw_all()

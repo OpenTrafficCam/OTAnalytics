@@ -206,9 +206,9 @@ class TestCanvasFormInitialization:
         assert canvas_form._resource_manager == mock_resource_manager
         assert canvas_form._background_image is None
         assert canvas_form._current_image is not None
-        assert canvas_form._new_section is False
-        assert canvas_form._new_area_section is False
-        assert len(canvas_form._new_section_points) == 0
+        assert canvas_form._builder.active is False
+        assert canvas_form._builder.is_area is False
+        assert len(canvas_form._builder.points) == 0
 
         # Verify viewmodel integration
         mock_viewmodel.set_frame_canvas.assert_called_once_with(canvas_form)
@@ -289,7 +289,7 @@ class TestCanvasFormPointerEvents:
 
             # Build the canvas form with real interactive image
             canvas_form.build()
-            canvas_form._new_section = True
+            canvas_form._builder.active = True
 
             # Create a simple UI to display the canvas form
             with ui.card().classes("w-96 h-96"):
@@ -309,8 +309,8 @@ class TestCanvasFormPointerEvents:
         canvas_form = user.client.canvas_form  # type: ignore
 
         # Verify initial state
-        assert len(canvas_form._new_section_points) == 0
-        assert canvas_form._new_section is True
+        assert len(canvas_form._builder.points) == 0
+        assert canvas_form._builder.active is True
 
         # Test pointer down by directly calling the canvas form method
         # This is more realistic than creating artificial buttons
@@ -320,8 +320,8 @@ class TestCanvasFormPointerEvents:
         canvas_form._on_pointer_down(mock_event)
 
         # Assert
-        assert len(canvas_form._new_section_points) == 1
-        point = canvas_form._new_section_points[0]
+        assert len(canvas_form._builder.points) == 1
+        point = canvas_form._builder.points[0]
         assert point.x == 101  # rounded
         assert point.y == 200  # rounded
         assert "new_point-0" in point.id
@@ -365,9 +365,9 @@ class TestCanvasFormPointerEvents:
         canvas_form = user.client.canvas_form  # type: ignore
 
         # Verify initial state
-        assert len(canvas_form._new_section_points) == 0
-        assert canvas_form._new_section is True
-        assert canvas_form._new_area_section is False
+        assert len(canvas_form._builder.points) == 0
+        assert canvas_form._builder.active is True
+        assert canvas_form._builder.is_area is False
 
         # Test drawing line by using User fixture to click on the interactive image
         # This simulates real user interaction with the canvas
@@ -382,8 +382,8 @@ class TestCanvasFormPointerEvents:
         canvas_form._on_pointer_down(mock_event)
 
         # Verify first point was added at correct coordinates
-        assert len(canvas_form._new_section_points) == 1
-        first_point = canvas_form._new_section_points[0]
+        assert len(canvas_form._builder.points) == 1
+        first_point = canvas_form._builder.points[0]
         assert first_point.x == 50
         assert first_point.y == 75
 
@@ -396,14 +396,14 @@ class TestCanvasFormPointerEvents:
         canvas_form._on_pointer_down(mock_event_2)
 
         # Verify second point was added at correct coordinates
-        assert len(canvas_form._new_section_points) == 2
-        second_point = canvas_form._new_section_points[1]
+        assert len(canvas_form._builder.points) == 2
+        second_point = canvas_form._builder.points[1]
         assert second_point.x == 150
         assert second_point.y == 225
 
         # Test saving the line by directly calling the save logic
         # This tests the actual save functionality without artificial UI
-        coordinates = [circle.to_tuple() for circle in canvas_form._new_section_points]
+        coordinates = [circle.to_tuple() for circle in canvas_form._builder.points]
         canvas_form._CanvasForm__reset_editor()
 
         # Call the viewmodel method directly to test the save functionality
@@ -426,8 +426,8 @@ class TestCanvasFormPointerEvents:
             assert call_args[0][0] == expected_coordinates
 
         # Verify the canvas form was reset after saving
-        assert canvas_form._new_section is False
-        assert len(canvas_form._new_section_points) == 0
+        assert canvas_form._builder.active is False
+        assert len(canvas_form._builder.points) == 0
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -439,7 +439,7 @@ class TestCanvasFormPointerEvents:
         canvas_form = setup_canvas_form_with_mocks(
             mock_ui, mock_viewmodel, mock_resource_manager
         )
-        canvas_form._new_section = True
+        canvas_form._builder.active = True
 
         mock_event = MagicMock(spec=events.MouseEventArguments)
         mock_event.image_x = 100.7
@@ -449,8 +449,8 @@ class TestCanvasFormPointerEvents:
         canvas_form._on_pointer_down(mock_event)
 
         # Assert
-        assert len(canvas_form._new_section_points) == 1
-        point = canvas_form._new_section_points[0]
+        assert len(canvas_form._builder.points) == 1
+        point = canvas_form._builder.points[0]
         assert point.x == 101  # rounded
         assert point.y == 200  # rounded
         assert "new_point-0" in point.id
@@ -465,7 +465,7 @@ class TestCanvasFormPointerEvents:
         canvas_form = setup_canvas_form_with_mocks(
             mock_ui, mock_viewmodel, mock_resource_manager
         )
-        canvas_form._new_section = True
+        canvas_form._builder.active = True
 
         # Act - Add multiple points
         for i, (x, y) in enumerate([(100, 200), (150, 250), (200, 300)]):
@@ -475,10 +475,10 @@ class TestCanvasFormPointerEvents:
             canvas_form._on_pointer_down(mock_event)
 
         # Assert
-        assert len(canvas_form._new_section_points) == 3
-        assert canvas_form._new_section_points[0].x == 100
-        assert canvas_form._new_section_points[1].x == 150
-        assert canvas_form._new_section_points[2].x == 200
+        assert len(canvas_form._builder.points) == 3
+        assert canvas_form._builder.points[0].x == 100
+        assert canvas_form._builder.points[1].x == 150
+        assert canvas_form._builder.points[2].x == 200
 
 
 class TestCanvasFormKeyboardEvents:
@@ -501,9 +501,9 @@ class TestCanvasFormKeyboardEvents:
 
             # Build the canvas form with real interactive image
             canvas_form.build()
-            canvas_form._new_section = True
-            canvas_form._new_area_section = False
-            canvas_form._new_section_points = [
+            canvas_form._builder.active = True
+            canvas_form._builder.is_area = False
+            canvas_form._builder.points = [
                 Circle(id="1", x=10, y=20),
                 Circle(id="2", x=30, y=40),
             ]
@@ -526,9 +526,9 @@ class TestCanvasFormKeyboardEvents:
         canvas_form = user.client.canvas_form  # type: ignore
 
         # Verify initial state
-        assert len(canvas_form._new_section_points) == 2
-        assert canvas_form._new_section is True
-        assert canvas_form._new_area_section is False
+        assert len(canvas_form._builder.points) == 2
+        assert canvas_form._builder.active is True
+        assert canvas_form._builder.is_area is False
 
         # Test keyboard save by directly calling the canvas form method
         # This is more realistic than creating artificial buttons
@@ -543,8 +543,8 @@ class TestCanvasFormKeyboardEvents:
         assert call_args[1]["is_area_section"] is False
 
         # Verify reset
-        assert canvas_form._new_section is False
-        assert len(canvas_form._new_section_points) == 0
+        assert canvas_form._builder.active is False
+        assert len(canvas_form._builder.points) == 0
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -557,9 +557,9 @@ class TestCanvasFormKeyboardEvents:
         canvas_form = setup_canvas_form_with_mocks(
             mock_ui, mock_viewmodel, mock_resource_manager
         )
-        canvas_form._new_section = True
-        canvas_form._new_area_section = False
-        canvas_form._new_section_points = [
+        canvas_form._builder.active = True
+        canvas_form._builder.is_area = False
+        canvas_form._builder.points = [
             Circle(id="1", x=10, y=20),
             Circle(id="2", x=30, y=40),
         ]
@@ -577,8 +577,8 @@ class TestCanvasFormKeyboardEvents:
         assert call_args[1]["is_area_section"] is False
 
         # Verify reset
-        assert canvas_form._new_section is False
-        assert len(canvas_form._new_section_points) == 0
+        assert canvas_form._builder.active is False
+        assert len(canvas_form._builder.points) == 0
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -654,9 +654,9 @@ class TestCanvasFormKeyboardEvents:
         canvas_form = setup_canvas_form_with_mocks(
             mock_ui, mock_viewmodel, mock_resource_manager
         )
-        canvas_form._new_section = True
-        canvas_form._new_area_section = False
-        canvas_form._new_section_points = [
+        canvas_form._builder.active = True
+        canvas_form._builder.is_area = False
+        canvas_form._builder.points = [
             Circle(id="1", x=10, y=20),
             Circle(id="2", x=30, y=40),
         ]
@@ -671,8 +671,8 @@ class TestCanvasFormKeyboardEvents:
         assert call_args[1]["is_area_section"] is False
 
         # Verify reset
-        assert canvas_form._new_section is False
-        assert len(canvas_form._new_section_points) == 0
+        assert canvas_form._builder.active is False
+        assert len(canvas_form._builder.points) == 0
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -884,8 +884,8 @@ class TestCanvasFormDrawing:
         canvas_form.start_section_builder(is_area_section=True)
 
         # Assert
-        assert canvas_form._new_section is True
-        assert canvas_form._new_area_section is True
+        assert canvas_form._builder.active is True
+        assert canvas_form._builder.is_area is True
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1179,8 +1179,8 @@ class TestCanvasFormSectionBuilder:
 
         canvas_form.on_mouse(create_mouse_event(MOUSE_MOVE, 50.4, 60.6))
 
-        assert canvas_form._preview_point == (50, 61)
-        assert len(canvas_form._new_section_points) == 1
+        assert canvas_form._builder.preview_point == (50, 61)
+        assert len(canvas_form._builder.points) == 1
         content = overlay_content(mock_ui)
         assert '<line class="ota-rubber" x1="10" y1="20" x2="50" y2="61"/>' in content
 
@@ -1196,7 +1196,7 @@ class TestCanvasFormSectionBuilder:
 
         canvas_form.on_mouse(create_mouse_event(MOUSE_MOVE, 50, 60))
 
-        assert canvas_form._preview_point is None
+        assert canvas_form._builder.preview_point is None
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1212,7 +1212,7 @@ class TestCanvasFormSectionBuilder:
         canvas_form.on_mouse(create_mouse_event(CLICK, 10, 20))
         canvas_form.on_mouse(create_mouse_event(CLICK, 30, 40))
 
-        assert circle_to_coordinates(canvas_form._new_section_points) == [
+        assert circle_to_coordinates(canvas_form._builder.points) == [
             (10, 20),
             (30, 40),
         ]
@@ -1236,7 +1236,7 @@ class TestCanvasFormSectionBuilder:
         mock_viewmodel.add_new_section.assert_called_once()
         call_args = mock_viewmodel.add_new_section.call_args
         assert call_args[1]["coordinates"] == [(10, 20), (30, 40)]
-        assert canvas_form._new_section is False
+        assert canvas_form._builder.active is False
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1274,8 +1274,8 @@ class TestCanvasFormSectionBuilder:
 
         mock_viewmodel.add_new_section.assert_not_called()
         mock_ui.notify.assert_called_once()
-        assert canvas_form._new_section is True
-        assert len(canvas_form._new_section_points) == 1
+        assert canvas_form._builder.active is True
+        assert len(canvas_form._builder.points) == 1
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1295,7 +1295,7 @@ class TestCanvasFormSectionBuilder:
 
         mock_viewmodel.add_new_section.assert_not_called()
         mock_ui.notify.assert_called_once()
-        assert canvas_form._new_section is True
+        assert canvas_form._builder.active is True
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1339,9 +1339,9 @@ class TestCanvasFormSectionBuilder:
         )
 
         mock_viewmodel.cancel_action.assert_called_once()
-        assert canvas_form._new_section is False
-        assert canvas_form._new_section_points == []
-        assert canvas_form._preview_point is None
+        assert canvas_form._builder.active is False
+        assert canvas_form._builder.points == []
+        assert canvas_form._builder.preview_point is None
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1388,7 +1388,7 @@ class TestCanvasFormSectionBuilder:
         )
 
         mock_viewmodel.add_new_section.assert_not_called()
-        assert canvas_form._new_section is True
+        assert canvas_form._builder.active is True
 
 
 def svg_event(x: float, y: float, element_id: str = "") -> dict:
@@ -1438,9 +1438,9 @@ class TestCanvasFormSectionGeometryEditor:
         background_image.client.run_javascript.assert_called_with(RELEASE_FOCUS)
 
     def test_start_editor_loads_coordinates(self, canvas_form: Any) -> None:
-        assert canvas_form._edit_coordinates == ORIGINAL_COORDINATES
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.coordinates == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected is None
 
     def test_start_editor_for_area_drops_closing_coordinate(
         self, mock_viewmodel: Mock, mock_resource_manager: Mock, area_section: Mock
@@ -1453,7 +1453,7 @@ class TestCanvasFormSectionGeometryEditor:
                 area_section, is_area_section=True
             )
 
-        assert canvas_form._edit_coordinates == [(0, 0), (10, 0), (10, 10)]
+        assert canvas_form._geometry.coordinates == [(0, 0), (10, 0), (10, 10)]
 
     def test_start_editor_subscribes_mouse_move(self, canvas_form: Any) -> None:
         background_image = canvas_form.mock_ui.interactive_image.return_value
@@ -1464,7 +1464,7 @@ class TestCanvasFormSectionGeometryEditor:
     def test_hover_highlights_knob_under_mouse(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_move(svg_event(112, 22))
 
-        assert canvas_form._hovered_knob_index == 1
+        assert canvas_form._geometry.hovered == 1
         content = overlay_content(canvas_form.mock_ui)
         assert '<g class="ota-knob active">' in content
         assert content.count('<g class="ota-knob active">') == 1
@@ -1479,7 +1479,7 @@ class TestCanvasFormSectionGeometryEditor:
     def test_hover_far_from_knob_highlights_nothing(self, canvas_form: Any) -> None:
         canvas_form.on_mouse(create_mouse_event(MOUSE_MOVE, 60, 100))
 
-        assert canvas_form._hovered_knob_index is None
+        assert canvas_form._geometry.hovered is None
 
     def test_knobs_are_labeled_with_their_position(self, canvas_form: Any) -> None:
         svg = canvas_form._edit_geometry()
@@ -1488,10 +1488,10 @@ class TestCanvasFormSectionGeometryEditor:
             assert f">{number}</text>" in svg
 
     def pick_up(self, canvas_form: Any, index: int) -> None:
-        x, y = canvas_form._edit_temporary[index]
+        x, y = canvas_form._geometry.temporary[index]
         canvas_form.on_svg_pointer_down(svg_event(x, y, knob_id(index)))
         canvas_form.on_svg_pointer_up(svg_event(x, y, knob_id(index)))
-        canvas_form._last_knob_motion = 0.0
+        canvas_form._geometry.last_knob_motion = 0.0
         canvas_form._show_shift_ring_when_still()
 
     def test_no_shift_ring_without_selected_knob(self, canvas_form: Any) -> None:
@@ -1544,9 +1544,9 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form.on_svg_pointer_up(svg_event(30, 20, "edit-shift-forward"))
         canvas_form.on_mouse(create_mouse_event(CLICK, 30, 20))
 
-        assert canvas_form._edit_temporary == [(110, 20), (10, 20), (210, 20)]
-        assert canvas_form._selected_knob_index == 1
-        assert canvas_form._edit_coordinates == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.temporary == [(110, 20), (10, 20), (210, 20)]
+        assert canvas_form._geometry.selected == 1
+        assert canvas_form._geometry.coordinates == ORIGINAL_COORDINATES
 
     def test_picked_up_knob_does_not_follow_mouse_over_shift_ring(
         self, canvas_form: Any
@@ -1555,7 +1555,7 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(135, 20, "edit-shift-forward"))
 
-        assert canvas_form._edit_temporary[1] == (110, 20)
+        assert canvas_form._geometry.temporary[1] == (110, 20)
 
     def test_ring_without_a_reported_half_keeps_the_knob_and_clears_the_preview(
         self, canvas_form: Any
@@ -1566,8 +1566,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(135, 20, knob_id(1)))
 
-        assert canvas_form._edit_temporary[1] == (110, 20)
-        assert canvas_form._shift_hovered_forward is None
+        assert canvas_form._geometry.temporary[1] == (110, 20)
+        assert canvas_form._geometry.shift_hovered_forward is None
         assert "preview" not in canvas_form._edit_geometry()
 
     def test_unavailable_half_keeps_the_knob_and_clears_the_preview(
@@ -1579,8 +1579,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(-15, 20))
 
-        assert canvas_form._edit_temporary[0] == (10, 20)
-        assert canvas_form._shift_hovered_forward is None
+        assert canvas_form._geometry.temporary[0] == (10, 20)
+        assert canvas_form._geometry.shift_hovered_forward is None
 
     def test_moving_out_of_the_ring_clears_the_preview(self, canvas_form: Any) -> None:
         self.pick_up(canvas_form, 1)
@@ -1588,8 +1588,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(200, 90, knob_id(1)))
 
-        assert canvas_form._edit_temporary[1] == (200, 90)
-        assert canvas_form._shift_hovered_forward is None
+        assert canvas_form._geometry.temporary[1] == (200, 90)
+        assert canvas_form._geometry.shift_hovered_forward is None
         assert "preview" not in canvas_form._edit_geometry()
 
     @pytest.mark.asyncio
@@ -1601,8 +1601,8 @@ class TestCanvasFormSectionGeometryEditor:
             svg_event(155, 20, "edit-shift-forward")
         )
 
-        assert canvas_form._edit_temporary == [(10, 20), (210, 20), (110, 20)]
-        assert canvas_form._selected_knob_index == 2
+        assert canvas_form._geometry.temporary == [(10, 20), (210, 20), (110, 20)]
+        assert canvas_form._geometry.selected == 2
 
     def test_knob_stays_over_the_outline_the_browser_reports(
         self, canvas_form: Any
@@ -1612,8 +1612,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(155, 20, "edit-shift-forward"))
 
-        assert canvas_form._edit_temporary[1] == (110, 20)
-        assert canvas_form._shift_hovered_forward is True
+        assert canvas_form._geometry.temporary[1] == (110, 20)
+        assert canvas_form._geometry.shift_hovered_forward is True
         assert 'class="ota-section editing preview"' in canvas_form._edit_geometry()
 
     def test_reported_half_that_is_unavailable_is_ignored(
@@ -1624,8 +1624,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(300, 20, "edit-shift-forward"))
 
-        assert canvas_form._edit_temporary[2] == (300, 20)
-        assert canvas_form._shift_hovered_forward is None
+        assert canvas_form._geometry.temporary[2] == (300, 20)
+        assert canvas_form._geometry.shift_hovered_forward is None
 
     def test_gap_between_the_halves_previews_nothing_and_keeps_the_knob(
         self, canvas_form: Any
@@ -1634,8 +1634,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(111, 50, knob_id(1)))
 
-        assert canvas_form._edit_temporary[1] == (110, 20)
-        assert canvas_form._shift_hovered_forward is None
+        assert canvas_form._geometry.temporary[1] == (110, 20)
+        assert canvas_form._geometry.shift_hovered_forward is None
 
     def test_shift_ring_is_shown_only_when_mouse_is_still(
         self, canvas_form: Any
@@ -1646,7 +1646,7 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form._show_shift_ring_when_still()
         assert "edit-shift-" not in canvas_form._edit_geometry()
 
-        canvas_form._last_knob_motion -= 1
+        canvas_form._geometry.last_knob_motion -= 1
         canvas_form._show_shift_ring_when_still()
         assert "edit-shift-" in canvas_form._edit_geometry()
 
@@ -1654,10 +1654,10 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form.on_svg_pointer_down(svg_event(110, 20, knob_id(1)))
         canvas_form.on_svg_pointer_up(svg_event(110, 20, knob_id(1)))
         canvas_form.on_svg_pointer_move(svg_event(300, 150, knob_id(1)))
-        canvas_form._last_knob_motion = 0.0
+        canvas_form._geometry.last_knob_motion = 0.0
         canvas_form._show_shift_ring_when_still()
 
-        assert canvas_form._shift_anchor == (300, 150)
+        assert canvas_form._geometry.shift_anchor == (300, 150)
 
     def test_moving_out_of_shift_ring_hides_it_and_knob_follows(
         self, canvas_form: Any
@@ -1666,7 +1666,7 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_svg_pointer_move(svg_event(200, 90, knob_id(1)))
 
-        assert canvas_form._edit_temporary[1] == (200, 90)
+        assert canvas_form._geometry.temporary[1] == (200, 90)
         assert "edit-shift-" not in canvas_form._edit_geometry()
 
     def test_shift_ring_halves_have_tooltips(self, canvas_form: Any) -> None:
@@ -1687,9 +1687,9 @@ class TestCanvasFormSectionGeometryEditor:
         assert 'points="10,20 210,20 110,20"' in svg
         assert '<polyline class="ota-ghost" points="10,20 110,20 210,20"/>' in svg
         assert svg.index("ota-ghost") < svg.index("ota-section editing preview")
-        assert canvas_form._shift_partner_index() == 2
+        assert canvas_form._geometry.shift_partner_index() == 2
         assert svg.count('class="ota-knob partner"') == 1
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
 
     def test_preview_numbers_the_knobs_in_their_new_order(
         self, canvas_form: Any
@@ -1706,28 +1706,28 @@ class TestCanvasFormSectionGeometryEditor:
     ) -> None:
         timer = canvas_form._shift_ring_timer
         timer.active = False
-        x, y = canvas_form._edit_temporary[1]
+        x, y = canvas_form._geometry.temporary[1]
 
         canvas_form.on_svg_pointer_down(svg_event(x, y, knob_id(1)))
         assert timer.active is False
         canvas_form.on_svg_pointer_up(svg_event(x, y, knob_id(1)))
         assert timer.active is True
-        canvas_form._last_knob_motion = 0.0
+        canvas_form._geometry.last_knob_motion = 0.0
         canvas_form._show_shift_ring_when_still()
         assert timer.active is False
 
     def test_outdated_midpoint_is_ignored(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(1, 1, "edit-mid-9"))
 
-        assert canvas_form._selected_knob_index is None
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected is None
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
 
     def test_midpoint_of_older_geometry_is_ignored(self, canvas_form: Any) -> None:
         """Segment 1 exists, but its midpoint is not where the browser drew it."""
         canvas_form.on_svg_pointer_down(svg_event(60, 20, "edit-mid-1"))
 
-        assert canvas_form._selected_knob_index is None
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected is None
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
 
     def test_press_in_shift_ring_keeps_the_knob(self, canvas_form: Any) -> None:
         self.pick_up(canvas_form, 0)
@@ -1736,15 +1736,15 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form.on_svg_pointer_up(svg_event(0, 20, knob_id(0)))
         canvas_form._on_canvas_click((0, 20))
 
-        assert canvas_form._selected_knob_index == 0
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected == 0
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
 
     def test_hover_radius_follows_the_scale(self, canvas_form: Any) -> None:
         canvas_form._screen_scale = 3.0
 
         canvas_form.on_svg_pointer_move(svg_event(150, 20))
 
-        assert canvas_form._hovered_knob_index == 1
+        assert canvas_form._geometry.hovered == 1
 
     def test_press_released_outside_does_not_swallow_the_next_click(
         self, canvas_form: Any
@@ -1756,8 +1756,8 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form.on_mouse(create_mouse_event(MOUSE_DOWN, 300, 300))
         canvas_form.on_mouse(create_mouse_event(CLICK, 300, 300))
 
-        assert canvas_form._selected_knob_index is None
-        assert (300, 300) in canvas_form._edit_coordinates
+        assert canvas_form._geometry.selected is None
+        assert (300, 300) in canvas_form._geometry.coordinates
 
     def test_hovering_backward_half_previews_backward_shift(
         self, canvas_form: Any
@@ -1790,13 +1790,18 @@ class TestCanvasFormSectionGeometryEditor:
     def test_click_on_midpoint_inserts_and_drags_knob(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(60, 20, "edit-mid-0"))
 
-        assert canvas_form._edit_temporary == [(10, 20), (60, 20), (110, 20), (210, 20)]
-        assert canvas_form._selected_knob_index == 1
+        assert canvas_form._geometry.temporary == [
+            (10, 20),
+            (60, 20),
+            (110, 20),
+            (210, 20),
+        ]
+        assert canvas_form._geometry.selected == 1
 
         canvas_form.on_svg_pointer_move(svg_event(70, 50, "edit-mid-0"))
         canvas_form.on_svg_pointer_up(svg_event(71, 51, "edit-mid-0"))
 
-        assert canvas_form._edit_coordinates == [
+        assert canvas_form._geometry.coordinates == [
             (10, 20),
             (71, 51),
             (110, 20),
@@ -1812,7 +1817,7 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form.on_svg_pointer_down(svg_event(135, 20, "edit-mid-1"))
         canvas_form._on_canvas_click((135, 20))
 
-        assert canvas_form._edit_temporary == [
+        assert canvas_form._geometry.temporary == [
             (10, 20),
             (110, 20),
             (135, 20),
@@ -1822,16 +1827,16 @@ class TestCanvasFormSectionGeometryEditor:
 
     def test_drag_knob_moves_it(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(110, 20, knob_id(1)))
-        assert canvas_form._selected_knob_index == 1
+        assert canvas_form._geometry.selected == 1
 
         canvas_form.on_svg_pointer_move(svg_event(120, 50, knob_id(1)))
-        assert canvas_form._edit_temporary[1] == (120, 50)
-        assert canvas_form._edit_coordinates == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.temporary[1] == (120, 50)
+        assert canvas_form._geometry.coordinates == ORIGINAL_COORDINATES
 
         canvas_form.on_svg_pointer_up(svg_event(121, 51, knob_id(1)))
 
-        assert canvas_form._edit_coordinates == [(10, 20), (121, 51), (210, 20)]
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.coordinates == [(10, 20), (121, 51), (210, 20)]
+        assert canvas_form._geometry.selected is None
 
     def test_drag_released_outside_of_svg_moves_knob(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(10, 20, knob_id(0)))
@@ -1839,8 +1844,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_mouse(create_mouse_event(MOUSE_UP, 31, 71))
 
-        assert canvas_form._edit_coordinates == [(31, 71), (110, 20), (210, 20)]
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.coordinates == [(31, 71), (110, 20), (210, 20)]
+        assert canvas_form._geometry.selected is None
 
     @staticmethod
     def release_elsewhere(cancelled: bool = False) -> MagicMock:
@@ -1854,9 +1859,9 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form._on_release_elsewhere(self.release_elsewhere())
 
-        assert canvas_form._edit_coordinates == [(30, 70), (110, 20), (210, 20)]
-        assert canvas_form._selected_knob_index is None
-        assert not canvas_form._dragging
+        assert canvas_form._geometry.coordinates == [(30, 70), (110, 20), (210, 20)]
+        assert canvas_form._geometry.selected is None
+        assert not canvas_form._geometry.dragging
         assert "edit-action-finish" in overlay_content(canvas_form.mock_ui)
 
     def test_knob_does_not_follow_mouse_after_release_outside_of_canvas(
@@ -1868,7 +1873,7 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_mouse(create_mouse_event(MOUSE_MOVE, 300, 200))
 
-        assert canvas_form._edit_temporary == [(30, 70), (110, 20), (210, 20)]
+        assert canvas_form._geometry.temporary == [(30, 70), (110, 20), (210, 20)]
 
     def test_midpoint_released_outside_of_canvas_is_inserted(
         self, canvas_form: Any
@@ -1879,14 +1884,14 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form._on_release_elsewhere(self.release_elsewhere())
         canvas_form.on_mouse(create_mouse_event(MOUSE_MOVE, 300, 200))
 
-        assert canvas_form._edit_coordinates == [
+        assert canvas_form._geometry.coordinates == [
             (10, 20),
             (60, 90),
             (110, 20),
             (210, 20),
         ]
-        assert canvas_form._edit_temporary == canvas_form._edit_coordinates
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.temporary == canvas_form._geometry.coordinates
+        assert canvas_form._geometry.selected is None
 
     def test_cancelled_drag_reverts_knob(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(60, 20, "edit-mid-0"))
@@ -1894,10 +1899,10 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form._on_release_elsewhere(self.release_elsewhere(cancelled=True))
 
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
-        assert canvas_form._edit_coordinates == ORIGINAL_COORDINATES
-        assert canvas_form._selected_knob_index is None
-        assert not canvas_form._dragging
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.coordinates == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected is None
+        assert not canvas_form._geometry.dragging
 
     def test_release_elsewhere_keeps_picked_up_knob(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(210, 20, knob_id(2)))
@@ -1906,22 +1911,22 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form._on_release_elsewhere(self.release_elsewhere())
 
-        assert canvas_form._selected_knob_index == 2
-        assert canvas_form._edit_coordinates == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected == 2
+        assert canvas_form._geometry.coordinates == ORIGINAL_COORDINATES
 
     def test_click_selects_knob_and_second_click_places_it(
         self, canvas_form: Any
     ) -> None:
         canvas_form.on_svg_pointer_down(svg_event(210, 20, knob_id(2)))
         canvas_form.on_svg_pointer_up(svg_event(210, 20, knob_id(2)))
-        assert canvas_form._selected_knob_index == 2
+        assert canvas_form._geometry.selected == 2
 
         canvas_form.on_svg_pointer_move(svg_event(250, 80, knob_id(2)))
         canvas_form.on_svg_pointer_down(svg_event(250, 80, knob_id(2)))
         canvas_form.on_svg_pointer_up(svg_event(250, 80, knob_id(2)))
 
-        assert canvas_form._edit_coordinates == [(10, 20), (110, 20), (250, 80)]
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.coordinates == [(10, 20), (110, 20), (250, 80)]
+        assert canvas_form._geometry.selected is None
 
     def test_click_on_image_places_selected_knob(self, canvas_form: Any) -> None:
         canvas_form.on_svg_pointer_down(svg_event(210, 20, knob_id(2)))
@@ -1929,22 +1934,22 @@ class TestCanvasFormSectionGeometryEditor:
 
         canvas_form.on_mouse(create_mouse_event(CLICK, 230, 90))
 
-        assert canvas_form._edit_coordinates == [(10, 20), (110, 20), (230, 90)]
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.coordinates == [(10, 20), (110, 20), (230, 90)]
+        assert canvas_form._geometry.selected is None
 
     def test_pointer_down_next_to_knob_selects_closest_knob(
         self, canvas_form: Any
     ) -> None:
         canvas_form.on_svg_pointer_down(svg_event(113, 18, "other-element"))
 
-        assert canvas_form._selected_knob_index == 1
+        assert canvas_form._geometry.selected == 1
 
     def test_pointer_down_far_from_knobs_selects_nothing(
         self, canvas_form: Any
     ) -> None:
         canvas_form.on_svg_pointer_down(svg_event(60, 100, "other-element"))
 
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.selected is None
 
     @pytest.mark.asyncio
     async def test_plus_inserts_knob_at_mouse_position(self, canvas_form: Any) -> None:
@@ -1952,13 +1957,13 @@ class TestCanvasFormSectionGeometryEditor:
 
         await canvas_form.handle_key(create_key_event(ADD_KNOB_HOTKEY_VALUE))
 
-        assert canvas_form._edit_temporary == [
+        assert canvas_form._geometry.temporary == [
             (10, 20),
             (60, 30),
             (110, 20),
             (210, 20),
         ]
-        assert canvas_form._selected_knob_index == 1
+        assert canvas_form._geometry.selected == 1
 
     @pytest.mark.asyncio
     async def test_inserted_knob_is_placed_with_click(self, canvas_form: Any) -> None:
@@ -1969,13 +1974,13 @@ class TestCanvasFormSectionGeometryEditor:
         canvas_form.on_svg_pointer_down(svg_event(65, 35, knob_id(1)))
         canvas_form.on_svg_pointer_up(svg_event(65, 35, knob_id(1)))
 
-        assert canvas_form._edit_coordinates == [
+        assert canvas_form._geometry.coordinates == [
             (10, 20),
             (65, 35),
             (110, 20),
             (210, 20),
         ]
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.selected is None
 
     @pytest.mark.asyncio
     async def test_escape_after_insert_removes_new_knob(
@@ -1988,8 +1993,8 @@ class TestCanvasFormSectionGeometryEditor:
             create_key_event(CANCEL_SECTION_GEOMETRY_HOTKEY_VALUE)
         )
 
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected is None
         assert canvas_form._current_section is not None
         mock_viewmodel.cancel_action.assert_not_called()
 
@@ -2017,8 +2022,8 @@ class TestCanvasFormSectionGeometryEditor:
 
         await canvas_form.handle_key(create_key_event(key))
 
-        assert canvas_form._edit_coordinates == [(10, 20), (210, 20)]
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.coordinates == [(10, 20), (210, 20)]
+        assert canvas_form._geometry.selected is None
 
     @pytest.mark.asyncio
     async def test_delete_keeps_minimum_number_of_knobs(self, canvas_form: Any) -> None:
@@ -2030,7 +2035,7 @@ class TestCanvasFormSectionGeometryEditor:
 
         await canvas_form.handle_key(create_key_event(DELETE_KNOB_HOTKEY_VALUE))
 
-        assert canvas_form._edit_coordinates == [(10, 20), (210, 20)]
+        assert canvas_form._geometry.coordinates == [(10, 20), (210, 20)]
 
     @pytest.mark.asyncio
     async def test_arrow_keys_shift_selected_knob(self, canvas_form: Any) -> None:
@@ -2039,13 +2044,13 @@ class TestCanvasFormSectionGeometryEditor:
 
         await canvas_form.handle_key(create_key_event(SHIFT_KNOB_FORWARD_HOTKEY_VALUE))
 
-        assert canvas_form._edit_temporary == [(110, 20), (10, 20), (210, 20)]
-        assert canvas_form._selected_knob_index == 1
+        assert canvas_form._geometry.temporary == [(110, 20), (10, 20), (210, 20)]
+        assert canvas_form._geometry.selected == 1
 
         await canvas_form.handle_key(create_key_event(SHIFT_KNOB_BACKWARD_HOTKEY_VALUE))
 
-        assert canvas_form._edit_temporary == ORIGINAL_COORDINATES
-        assert canvas_form._selected_knob_index == 0
+        assert canvas_form._geometry.temporary == ORIGINAL_COORDINATES
+        assert canvas_form._geometry.selected == 0
 
     @pytest.mark.asyncio
     async def test_enter_saves_edited_coordinates(
@@ -2439,12 +2444,12 @@ class TestCanvasFormPresentation:
 
         canvas_form.on_mouse(create_mouse_event(CLICK, 10, 20))
 
-        assert canvas_form._new_section_points == []
+        assert canvas_form._builder.points == []
 
         canvas_form.enable()
         canvas_form.on_mouse(create_mouse_event(CLICK, 10, 20))
 
-        assert len(canvas_form._new_section_points) == 1
+        assert len(canvas_form._builder.points) == 1
 
     @pytest.mark.asyncio
     async def test_disabled_canvas_ignores_keys_and_right_click(
@@ -2458,7 +2463,7 @@ class TestCanvasFormPresentation:
         canvas_form.on_svg_pointer_down(svg_event(110, 20, knob_id(1)))
 
         mock_viewmodel.update_section_coordinates.assert_not_called()
-        assert canvas_form._selected_knob_index is None
+        assert canvas_form._geometry.selected is None
 
     def test_editor_started_by_running_action_is_enabled(
         self, canvas_form: Any
@@ -2468,7 +2473,7 @@ class TestCanvasFormPresentation:
 
         canvas_form.on_mouse(create_mouse_event(CLICK, 10, 20))
 
-        assert len(canvas_form._new_section_points) == 1
+        assert len(canvas_form._builder.points) == 1
 
 
 def arrow_mocks() -> tuple[Mock, Mock, Mock, Mock]:
@@ -2540,7 +2545,7 @@ class TestCanvasFormActionPill:
         ]
         canvas_form.start_section_geometry_editor(mock_section)
 
-        assert segment_midpoints(canvas_form._edit_temporary, False) == [(100, 138)]
+        assert segment_midpoints(canvas_form._geometry.temporary, False) == [(100, 138)]
         assert canvas_form._action_pill_center() == (100, 62)
 
     # Knobs at the centers of the finish buttons of all places next to the last
@@ -2572,7 +2577,7 @@ class TestCanvasFormActionPill:
         canvas_form.on_svg_pointer_move(svg_event(90, 150, knob_id(0)))
         canvas_form.on_svg_pointer_up(svg_event(90, 150, knob_id(0)))
 
-        assert canvas_form._edit_coordinates[0] == (90, 150)
+        assert canvas_form._geometry.coordinates[0] == (90, 150)
 
     def test_toolbar_is_shown_if_the_pill_does_not_fit_into_the_image(
         self, canvas_form: Any
@@ -2629,7 +2634,7 @@ class TestCanvasFormActionPill:
         await canvas_form._on_finish_action()
 
         mock_viewmodel.add_new_section.assert_not_called()
-        assert canvas_form._new_section
+        assert canvas_form._builder.active
         assert canvas_form._toolbar.is_shown
 
     def test_toolbar_cancel_cancels_the_editor(
@@ -2680,7 +2685,7 @@ class TestCanvasFormActionPill:
         await canvas_form.handle_svg_pointer_down({"element_id": "edit-action-cancel"})
 
         mock_viewmodel.cancel_action.assert_called_once()
-        assert canvas_form._new_section is False
+        assert canvas_form._builder.active is False
 
     @pytest.mark.asyncio
     async def test_pill_click_does_not_add_a_point(self, canvas_form: Any) -> None:
@@ -2691,13 +2696,13 @@ class TestCanvasFormActionPill:
         canvas_form.start_section_builder(is_area_section=False)
         canvas_form.on_mouse(create_mouse_event(CLICK, 1, 1))
 
-        assert canvas_form._new_section_points == []
+        assert canvas_form._builder.points == []
 
     def test_pill_is_shown_while_editing_next_to_placed_knob(
         self, canvas_form: Any, mock_section: Mock
     ) -> None:
         canvas_form.start_section_geometry_editor(mock_section)
-        x, y = canvas_form._edit_temporary[1]
+        x, y = canvas_form._geometry.temporary[1]
         canvas_form.on_svg_pointer_down(svg_event(x, y, knob_id(1)))
         canvas_form.on_svg_pointer_up(svg_event(x, y, knob_id(1)))
         canvas_form._on_canvas_click((x, y))
@@ -2743,7 +2748,7 @@ class TestCanvasFormActionPill:
         canvas_form.start_section_geometry_editor(mock_section)
         assert "edit-action-finish" in canvas_form._overlay.content
 
-        x, y = canvas_form._edit_temporary[1]
+        x, y = canvas_form._geometry.temporary[1]
         canvas_form.on_svg_pointer_down(svg_event(x, y, knob_id(1)))
         assert "edit-action-" not in canvas_form._overlay.content
 
@@ -2768,7 +2773,7 @@ class TestCanvasFormActionPill:
         self, canvas_form: Any, mock_section: Mock
     ) -> None:
         canvas_form.start_section_geometry_editor(mock_section)
-        x, y = canvas_form._edit_temporary[1]
+        x, y = canvas_form._geometry.temporary[1]
         canvas_form.on_svg_pointer_down(svg_event(x, y, knob_id(1)))
         canvas_form.on_svg_pointer_up(svg_event(x, y, knob_id(1)))
         canvas_form.on_mouse(create_mouse_event(CLICK, 300, 300))
@@ -2778,7 +2783,7 @@ class TestCanvasFormActionPill:
         canvas_form.on_svg_pointer_up(svg_event(300, 300, knob_id(1)))
         canvas_form._delete_selected_knob()
 
-        assert canvas_form._action_anchor() == canvas_form._edit_temporary[-1]
+        assert canvas_form._action_anchor() == canvas_form._geometry.temporary[-1]
 
     @pytest.mark.asyncio
     async def test_slow_press_on_disabled_finish_adds_no_point(
@@ -2789,7 +2794,7 @@ class TestCanvasFormActionPill:
         await canvas_form.handle_svg_pointer_down({"element_id": "edit-action-finish"})
         canvas_form.on_mouse(create_mouse_event(CLICK, 344, 156))
 
-        assert len(canvas_form._new_section_points) == 1
+        assert len(canvas_form._builder.points) == 1
 
     @pytest.mark.asyncio
     async def test_pill_is_ignored_while_the_canvas_is_disabled(
@@ -2807,7 +2812,7 @@ class TestCanvasFormActionPill:
         self, canvas_form: Any, mock_section: Mock, mock_viewmodel: Mock
     ) -> None:
         canvas_form.start_section_geometry_editor(mock_section)
-        x, y = canvas_form._edit_temporary[1]
+        x, y = canvas_form._geometry.temporary[1]
         canvas_form.on_svg_pointer_down(svg_event(x, y, knob_id(1)))
 
         await canvas_form.handle_svg_pointer_down(svg_event(1, 1, "edit-action-cancel"))
