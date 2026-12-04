@@ -24,8 +24,6 @@ from OTAnalytics.domain.track import TrackImage
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.action_pill import (
     CANCEL_SUFFIX,
     FINISH_SUFFIX,
-    HEIGHT,
-    WIDTH,
     ActionPill,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.arrow import Arrow
@@ -37,7 +35,6 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.knob import (
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line import Line
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line_resources import LineResources
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.measurements import (
-    KNOB_HALO_DIAMETER,
     KNOB_HIT_DIAMETER,
     MIDPOINT_HOVER_DIAMETER,
     css_properties,
@@ -56,6 +53,14 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.shift_ring import (
     ShiftRing,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.text import Viewport
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.action_placement import (  # noqa
+    ActionPillPlacement,
+    Obstacle,
+)
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.editor_toolbar import (  # noqa
+    TOOLBAR_HEIGHT_PROPERTY,
+    EditorToolbar,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geometry import (  # noqa
     Point,
     close_area,
@@ -111,13 +116,6 @@ SHIFT_RING_INNER_RADIUS: Final = 18
 SHIFT_RING_OUTER_RADIUS: Final = 42
 SHIFT_RING_IDLE_SECONDS: Final = 0.3
 SHIFT_RING_POLL_SECONDS: Final = 0.1
-# Space between the pill and the halo of its knob, in screen pixels
-ACTION_PILL_GAP: Final = 2
-# Distances of the pill's center from its knob, in screen pixels, so that the pill
-# keeps clear of the knob's halo. Nothing else of the knob is drawn while the pill
-# shows.
-ACTION_PILL_OFFSET_Y: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + HEIGHT / 2
-ACTION_PILL_OFFSET_X: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + WIDTH / 2
 SCALE_EVENT = "scalechange"
 RELEASE_ELSEWHERE_EVENT = "editorrelease"
 
@@ -205,11 +203,13 @@ def fit_into_workspace(width: int, height: int) -> str:
     The mouse positions are scaled by the size of the image element. Stretching
     or letterboxing the image inside its element would shift them, so the
     element itself takes the aspect ratio of the image. The workspace provides
-    its size as a CSS container.
+    its size as a CSS container. The image leaves the row of the editor's
+    toolbar free below it.
     """
     return (
         f"aspect-ratio: {width} / {height}; "
-        f"width: min(100cqw, calc(100cqh * {width} / {height}))"
+        f"width: min(100cqw, calc((100cqh - var({TOOLBAR_HEIGHT_PROPERTY})) "
+        f"* {width} / {height}))"
     )
 
 
@@ -278,6 +278,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._background_image: Optional[InteractiveImage] = None
         self._overlay: Optional[InteractiveImageLayer] = None
         self._hint: Optional[ui.html] = None
+        self._toolbar = EditorToolbar(
+            resource_manager, self._on_finish_action, self._on_cancel_action
+        )
         self._current_image: Optional[Image.Image] = None
         self._current_sections = self._viewmodel.get_all_sections()
         self._new_sections = self._current_sections
@@ -358,6 +361,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self._hint = ui.html()
             self._hint.classes(HINT_CLASS)
             self._hint.set_visibility(False)
+        self._toolbar.build()
         self._install_browser_scripts()
 
         self._shift_ring_timer = ui.timer(
@@ -541,6 +545,18 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._viewmodel.cancel_action()
         self._viewmodel.refresh_items_on_canvas()
 
+    async def _on_finish_action(self) -> None:
+        """Finish button of the pill or of the toolbar."""
+        if self._accepts_input() and self._are_actions_shown():
+            await self._finish_editor()
+            self.draw_all()
+
+    def _on_cancel_action(self) -> None:
+        """Cancel button of the pill or of the toolbar."""
+        if self._accepts_input() and self._are_actions_shown():
+            self._cancel_action()
+            self.draw_all()
+
     def __reset_editor(self) -> None:
         self._new_section = False
         self._current_section = None
@@ -616,26 +632,39 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         if self._overlay:
             # Shared by the markers and the placement of the pill
             midpoints = self._shown_midpoints()
+            pill_center = self._action_pill_center(midpoints)
             self._overlay.content = (
                 self._dim_svg()
                 + self._sections.to_svg(self._viewport())
                 + self._flows.to_svg(stale=self._flows_outdated)
                 + self._edit_geometry(midpoints)
                 + self._new_section_svg()
-                + self._action_pill_svg(midpoints)
+                + self._action_pill_svg(pill_center)
+            )
+            self._toolbar.show(
+                self._are_actions_shown() and pill_center is None,
+                self._is_finish_enabled(),
             )
 
     def _px(self, screen_pixels: float) -> float:
         """Length in image pixels of a length in screen pixels."""
         return screen_pixels * self._screen_scale
 
-    def _is_action_pill_shown(self) -> bool:
-        """The pill is always there while editing, except while a knob moves.
+    def _are_actions_shown(self) -> bool:
+        """Finish and cancel are always there while editing, except while a knob
+        moves.
 
         A knob moves while it is dragged or picked up. Finishing then would save
         the knob wherever the mouse left it, e.g. under the pill.
         """
         return self._is_editor_active() and self._selected_knob_index is None
+
+    def _is_finish_enabled(self) -> bool:
+        """Whether the section can be finished. Finish stays clickable anyway and
+        explains how many points are missing."""
+        return not self._new_section or has_enough_knobs(
+            circle_to_coordinates(self._new_section_points), self._new_area_section
+        )
 
     def _action_anchor(self) -> Point | None:
         """Where the user acted last: the last knob placed or else the last knob.
@@ -652,106 +681,18 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         return None
 
     def _action_pill_center(self, midpoints: list[Point] | None = None) -> Point | None:
-        """Center of the pill, inside the image and clear of the editor's targets.
-
-        The pill prefers to be right below the anchor, then above, right and left
-        of it. If all of these cover a knob or an insert point, the pill moves to
-        the free place closest to the anchor. Without an anchor, the pill prefers
-        the top of the image. Without any free place, there is no pill. The
-        editor's hotkeys and the right click still finish or cancel it.
+        """Center of the pill near the anchor, None if the toolbar is needed.
 
         The midpoints are the insert points shown, computed if not given.
         """
+        if not self._are_actions_shown():
+            return None
         if midpoints is None:
             midpoints = self._shown_midpoints()
-        obstacles = self._action_pill_obstacles(midpoints)
-        for center in self._action_pill_candidates():
-            if not any(
-                self._action_pill_covers(center, obstacle, radius)
-                for obstacle, radius in obstacles
-            ):
-                return center
-        return self._free_action_pill_center(obstacles)
-
-    def _action_pill_candidates(self) -> list[Point]:
-        """Places of the pill's center to try first, in image pixels, in order."""
-        anchor = self._action_anchor()
-        if anchor is None:
-            width, _ = self._image_size()
-            return [self._fit_action_pill((width / 2, self._px(HEIGHT)))]
-        offset_x, offset_y = (
-            self._px(ACTION_PILL_OFFSET_X),
-            self._px(ACTION_PILL_OFFSET_Y),
+        placement = ActionPillPlacement(self._image_size(), self._screen_scale)
+        return placement.center(
+            self._action_anchor(), self._action_pill_obstacles(midpoints)
         )
-        x, y = anchor
-        return [
-            self._fit_action_pill(center)
-            for center in [
-                (x, y + offset_y),
-                (x, y - offset_y),
-                (x + offset_x, y),
-                (x - offset_x, y),
-            ]
-        ]
-
-    def _free_action_pill_center(
-        self, obstacles: list[tuple[Point, float]]
-    ) -> Point | None:
-        """Free place of the pill closest to the anchor, None if there is none.
-
-        The places lie on a grid over the image, half a pill apart. Each obstacle
-        blocks the places around it, so the search is linear in the number of
-        obstacles and places.
-        """
-        width, height = self._image_size()
-        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
-        if width < 2 * half_width or height < 2 * half_height:
-            return None
-        columns = int((width - 2 * half_width) // half_width) + 1
-        rows = int((height - 2 * half_height) // half_height) + 1
-
-        def place(column: int, row: int) -> Point:
-            return self._fit_action_pill(
-                (half_width * (column + 1), half_height * (row + 1))
-            )
-
-        blocked: set[tuple[int, int]] = set()
-        for obstacle, radius in obstacles:
-            x, y = obstacle
-            first_column = max(int((x - radius) // half_width) - 2, 0)
-            last_column = min(int((x + radius) // half_width) + 1, columns - 1)
-            first_row = max(int((y - radius) // half_height) - 2, 0)
-            last_row = min(int((y + radius) // half_height) + 1, rows - 1)
-            for column in range(first_column, last_column + 1):
-                for row in range(first_row, last_row + 1):
-                    if self._action_pill_covers(place(column, row), obstacle, radius):
-                        blocked.add((column, row))
-        free = [
-            place(column, row)
-            for column in range(columns)
-            for row in range(rows)
-            if (column, row) not in blocked
-        ]
-        if not free:
-            return None
-        target = self._action_anchor() or self._action_pill_candidates()[0]
-        return min(
-            free,
-            key=lambda center: (
-                (center[0] - target[0]) ** 2 + (center[1] - target[1]) ** 2
-            ),
-        )
-
-    def _fit_action_pill(self, center: tuple[float, float]) -> Point:
-        """Move the pill's center so that the whole pill is inside the image."""
-        width, height = self._image_size()
-        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
-        x, y = center
-        if width:
-            x = min(max(x, half_width), width - half_width)
-        if height:
-            y = min(max(y, half_height), height - half_height)
-        return round(x), round(y)
 
     def _shown_midpoints(self) -> list[Point]:
         """Insert points, shown while a section is edited and no knob moves."""
@@ -759,9 +700,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             return []
         return segment_midpoints(self._edit_temporary, self._edit_is_area_section)
 
-    def _action_pill_obstacles(
-        self, midpoints: list[Point]
-    ) -> list[tuple[Point, float]]:
+    def _action_pill_obstacles(self, midpoints: list[Point]) -> list[Obstacle]:
         """Centers and radii in image pixels of what the pill must not cover."""
         if self._new_section:
             points = circle_to_coordinates(self._new_section_points)
@@ -771,15 +710,6 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         return [(point, knob_radius) for point in self._edit_temporary] + [
             (point, midpoint_radius) for point in midpoints
         ]
-
-    def _action_pill_covers(
-        self, center: Point, obstacle: Point, radius: float
-    ) -> bool:
-        """Whether the pill at center covers a circle at obstacle."""
-        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
-        dx = max(abs(obstacle[0] - center[0]) - half_width, 0)
-        dy = max(abs(obstacle[1] - center[1]) - half_height, 0)
-        return dx**2 + dy**2 < radius**2
 
     def _viewport(self) -> Viewport | None:
         width, height = self._image_size()
@@ -792,20 +722,14 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             return 0, 0
         return self._current_image.size
 
-    def _action_pill_svg(self, midpoints: list[Point]) -> str:
-        if not self._is_action_pill_shown():
-            return ""
-        center = self._action_pill_center(midpoints)
+    def _action_pill_svg(self, center: Point | None) -> str:
         if center is None:
             return ""
-        finish_enabled = not self._new_section or has_enough_knobs(
-            circle_to_coordinates(self._new_section_points), self._new_area_section
-        )
         return ActionPill(
             id=EDIT_ACTION_ID,
             x=center[0],
             y=center[1],
-            finish_enabled=finish_enabled,
+            finish_enabled=self._is_finish_enabled(),
             finish_tooltip=self._resource_manager.get(
                 CanvasKeys.TOOLTIP_FINISH_SECTION
             ),
@@ -820,14 +744,11 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             return
         self._press_on_svg = True
         element_id = e.get(ELEMENT_ID) or ""
-        if element_id.startswith(f"{EDIT_ACTION_ID}-") and (
-            self._is_action_pill_shown()
-        ):
+        if element_id.startswith(f"{EDIT_ACTION_ID}-") and (self._are_actions_shown()):
             if element_id.endswith(f"-{FINISH_SUFFIX}"):
-                await self._finish_editor()
+                await self._on_finish_action()
             elif element_id.endswith(f"-{CANCEL_SUFFIX}"):
-                self._cancel_action()
-            self.draw_all()
+                self._on_cancel_action()
             return
         self.on_svg_pointer_down(e)
 

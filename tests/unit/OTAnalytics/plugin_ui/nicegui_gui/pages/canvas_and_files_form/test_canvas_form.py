@@ -159,7 +159,10 @@ class TestCanvasFormHelperFunctions:
         style = fit_into_workspace(1600, 900)
 
         assert "aspect-ratio: 1600 / 900" in style
-        assert "width: min(100cqw, calc(100cqh * 1600 / 900))" in style
+        assert (
+            "width: min(100cqw, calc((100cqh - var(--ota-editor-toolbar-height)) "
+            "* 1600 / 900))"
+        ) in style
 
     def test_circle_to_coordinates(self) -> None:
         # Arrange
@@ -2540,28 +2543,104 @@ class TestCanvasFormActionPill:
         assert segment_midpoints(canvas_form._edit_temporary, False) == [(100, 138)]
         assert canvas_form._action_pill_center() == (100, 62)
 
-    def test_pill_moves_to_a_free_place_if_all_places_nearby_are_taken(
-        self, canvas_form: Any
+    # Knobs at the centers of the finish buttons of all places next to the last
+    # knob at (100, 100), like in the review of the crowded case
+    CROWDED = [(83, 138), (83, 62), (138, 100), (28, 100), (100, 100)]
+
+    def start_crowded_edit(self, canvas_form: Any, mock_section: Mock) -> None:
+        canvas_form._current_image = Image.new("RGB", (640, 480))
+        mock_section.get_coordinates.return_value = [
+            Coordinate(x, y) for x, y in self.CROWDED
+        ]
+        canvas_form.start_section_geometry_editor(mock_section)
+
+    def test_toolbar_replaces_the_pill_if_all_places_nearby_are_taken(
+        self, canvas_form: Any, mock_section: Mock
     ) -> None:
-        points = [(300, 238), (300, 162), (355, 200), (245, 200), (300, 200)]
-        self.start_new_section(canvas_form, points)
-
-        center = canvas_form._action_pill_center()
-
-        assert center is not None
-        assert not any(
-            canvas_form._action_pill_covers(center, point, 14) for point in points
-        )
-        assert abs(center[0] - 300) < 120
-        assert abs(center[1] - 200) < 120
-
-    def test_pill_is_hidden_without_any_free_place(self, canvas_form: Any) -> None:
-        """The hotkeys and the right click still finish or cancel."""
-        canvas_form._current_image = Image.new("RGB", (66, 32))
-        self.start_new_section(canvas_form, [(33, 16)])
+        self.start_crowded_edit(canvas_form, mock_section)
 
         assert canvas_form._action_pill_center() is None
         assert "edit-action-" not in canvas_form._overlay.content
+        assert canvas_form._toolbar.is_shown
+
+    def test_knob_under_a_place_of_the_pill_stays_draggable(
+        self, canvas_form: Any, mock_section: Mock
+    ) -> None:
+        self.start_crowded_edit(canvas_form, mock_section)
+
+        canvas_form.on_svg_pointer_down(svg_event(83, 138, knob_id(0)))
+        canvas_form.on_svg_pointer_move(svg_event(90, 150, knob_id(0)))
+        canvas_form.on_svg_pointer_up(svg_event(90, 150, knob_id(0)))
+
+        assert canvas_form._edit_coordinates[0] == (90, 150)
+
+    def test_toolbar_is_shown_if_the_pill_does_not_fit_into_the_image(
+        self, canvas_form: Any
+    ) -> None:
+        canvas_form._current_image = Image.new("RGB", (60, 30))
+        self.start_new_section(canvas_form, [(30, 15)])
+
+        assert canvas_form._action_pill_center() is None
+        assert "edit-action-" not in canvas_form._overlay.content
+        assert canvas_form._toolbar.is_shown
+
+    def test_toolbar_is_hidden_while_the_pill_shows(self, canvas_form: Any) -> None:
+        self.start_new_section(canvas_form, [(100, 200)])
+
+        assert "edit-action-finish" in canvas_form._overlay.content
+        assert not canvas_form._toolbar.is_shown
+
+    def test_toolbar_is_hidden_while_a_knob_moves(
+        self, canvas_form: Any, mock_section: Mock
+    ) -> None:
+        self.start_crowded_edit(canvas_form, mock_section)
+
+        canvas_form.on_svg_pointer_down(svg_event(83, 138, knob_id(0)))
+
+        assert not canvas_form._toolbar.is_shown
+
+    def test_toolbar_is_hidden_without_editor(self, canvas_form: Any) -> None:
+        canvas_form._current_image = Image.new("RGB", (60, 30))
+        self.start_new_section(canvas_form, [(30, 15)])
+
+        canvas_form._cancel_action()
+        canvas_form.draw_all()
+
+        assert not canvas_form._toolbar.is_shown
+
+    @pytest.mark.asyncio
+    async def test_toolbar_finish_saves_the_edited_section(
+        self, canvas_form: Any, mock_section: Mock, mock_viewmodel: Mock
+    ) -> None:
+        self.start_crowded_edit(canvas_form, mock_section)
+
+        await canvas_form._on_finish_action()
+
+        mock_viewmodel.update_section_coordinates.assert_called_once()
+        assert not canvas_form._toolbar.is_shown
+
+    @pytest.mark.asyncio
+    async def test_toolbar_finish_keeps_a_new_section_without_enough_points(
+        self, canvas_form: Any, mock_viewmodel: Mock
+    ) -> None:
+        canvas_form._current_image = Image.new("RGB", (60, 30))
+        self.start_new_section(canvas_form, [(30, 15)])
+
+        await canvas_form._on_finish_action()
+
+        mock_viewmodel.add_new_section.assert_not_called()
+        assert canvas_form._new_section
+        assert canvas_form._toolbar.is_shown
+
+    def test_toolbar_cancel_cancels_the_editor(
+        self, canvas_form: Any, mock_section: Mock, mock_viewmodel: Mock
+    ) -> None:
+        self.start_crowded_edit(canvas_form, mock_section)
+
+        canvas_form._on_cancel_action()
+
+        mock_viewmodel.cancel_action.assert_called_once()
+        assert canvas_form._current_section is None
 
     def test_pill_stays_inside_the_image(self, canvas_form: Any) -> None:
         self.start_new_section(canvas_form, [(630, 5)])

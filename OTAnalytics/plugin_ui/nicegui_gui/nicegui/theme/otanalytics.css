@@ -539,16 +539,34 @@ body:has(.ota-app) {
     font-weight: 600;
 }
 
-/* Canvas: offers its size to the image, which keeps its aspect ratio. */
+/* Canvas: offers its size to the image, which keeps its aspect ratio. The
+   image leaves the row of the editor toolbar free below it. */
 .ota-workspace {
+    --ota-editor-toolbar-height: 44px;
     position: relative;
     display: flex;
+    flex-direction: column;
     flex: 1 1 0%;
     align-items: center;
     justify-content: center;
     width: 100%;
     min-height: 0;
     container-type: size;
+}
+
+/* Finish and cancel of the section editor, for when the pill next to the last
+   knob finds no free place. The row stays reserved while the buttons hide. */
+.ota-editor-toolbar {
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ota-space-2);
+    height: var(--ota-editor-toolbar-height);
+}
+
+.ota-editor-toolbar .disabled {
+    opacity: 0.6;
 }
 
 /* Time bar under the canvas */
