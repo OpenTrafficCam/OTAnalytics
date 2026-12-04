@@ -113,10 +113,11 @@ SHIFT_RING_IDLE_SECONDS: Final = 0.3
 SHIFT_RING_POLL_SECONDS: Final = 0.1
 # Space between the pill and the halo of its knob, in screen pixels
 ACTION_PILL_GAP: Final = 2
-# Distance of the pill's center below its knob, in screen pixels, so that the pill
+# Distances of the pill's center from its knob, in screen pixels, so that the pill
 # keeps clear of the knob's halo. Nothing else of the knob is drawn while the pill
 # shows.
-ACTION_PILL_OFFSET: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + HEIGHT / 2
+ACTION_PILL_OFFSET_Y: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + HEIGHT / 2
+ACTION_PILL_OFFSET_X: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + WIDTH / 2
 SCALE_EVENT = "scalechange"
 RELEASE_ELSEWHERE_EVENT = "editorrelease"
 
@@ -615,13 +616,15 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._sync_shift_anchor()
         self._update_shift_ring_timer()
         if self._overlay:
+            # Shared by the markers and the placement of the pill
+            midpoints = self._shown_midpoints()
             self._overlay.content = (
                 self._dim_svg()
                 + self._sections.to_svg()
                 + self._flows.to_svg(stale=self._flows_outdated)
-                + self._edit_geometry()
+                + self._edit_geometry(midpoints)
                 + self._new_section_svg()
-                + self._action_pill_svg()
+                + self._action_pill_svg(midpoints)
             )
 
     def _px(self, screen_pixels: float) -> float:
@@ -650,34 +653,147 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
                 return self._edit_temporary[-1]
         return None
 
-    def _action_pill_center(self) -> Point:
-        """Center of the pill, kept inside the image right below the anchor.
+    def _action_pill_center(self, midpoints: list[Point] | None = None) -> Point | None:
+        """Center of the pill, inside the image and clear of the editor's targets.
 
-        The pill moves above the anchor if there is no room below. Without an
-        anchor, the pill waits at the top of the image.
+        The pill prefers to be right below the anchor, then above, right and left
+        of it. If all of these cover a knob or an insert point, the pill moves to
+        the free place closest to the anchor. Without an anchor, the pill prefers
+        the top of the image. Without any free place, there is no pill. The
+        editor's hotkeys and the right click still finish or cancel it.
+
+        The midpoints are the insert points shown, computed if not given.
         """
-        width, height = (
-            self._current_image.size if self._current_image is not None else (0, 0)
-        )
-        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
+        if midpoints is None:
+            midpoints = self._shown_midpoints()
+        obstacles = self._action_pill_obstacles(midpoints)
+        for center in self._action_pill_candidates():
+            if not any(
+                self._action_pill_covers(center, obstacle, radius)
+                for obstacle, radius in obstacles
+            ):
+                return center
+        return self._free_action_pill_center(obstacles)
+
+    def _action_pill_candidates(self) -> list[Point]:
+        """Places of the pill's center to try first, in image pixels, in order."""
         anchor = self._action_anchor()
         if anchor is None:
-            return round(width / 2), round(2 * half_height)
-        offset = self._px(ACTION_PILL_OFFSET)
-        x: float = anchor[0]
-        y = anchor[1] + offset
+            width, _ = self._image_size()
+            return [self._fit_action_pill((width / 2, self._px(HEIGHT)))]
+        offset_x, offset_y = (
+            self._px(ACTION_PILL_OFFSET_X),
+            self._px(ACTION_PILL_OFFSET_Y),
+        )
+        x, y = anchor
+        return [
+            self._fit_action_pill(center)
+            for center in [
+                (x, y + offset_y),
+                (x, y - offset_y),
+                (x + offset_x, y),
+                (x - offset_x, y),
+            ]
+        ]
+
+    def _free_action_pill_center(
+        self, obstacles: list[tuple[Point, float]]
+    ) -> Point | None:
+        """Free place of the pill closest to the anchor, None if there is none.
+
+        The places lie on a grid over the image, half a pill apart. Each obstacle
+        blocks the places around it, so the search is linear in the number of
+        obstacles and places.
+        """
+        width, height = self._image_size()
+        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
+        if width < 2 * half_width or height < 2 * half_height:
+            return None
+        columns = int((width - 2 * half_width) // half_width) + 1
+        rows = int((height - 2 * half_height) // half_height) + 1
+
+        def place(column: int, row: int) -> Point:
+            return self._fit_action_pill(
+                (half_width * (column + 1), half_height * (row + 1))
+            )
+
+        blocked: set[tuple[int, int]] = set()
+        for obstacle, radius in obstacles:
+            x, y = obstacle
+            first_column = max(int((x - radius) // half_width) - 2, 0)
+            last_column = min(int((x + radius) // half_width) + 1, columns - 1)
+            first_row = max(int((y - radius) // half_height) - 2, 0)
+            last_row = min(int((y + radius) // half_height) + 1, rows - 1)
+            for column in range(first_column, last_column + 1):
+                for row in range(first_row, last_row + 1):
+                    if self._action_pill_covers(place(column, row), obstacle, radius):
+                        blocked.add((column, row))
+        free = [
+            place(column, row)
+            for column in range(columns)
+            for row in range(rows)
+            if (column, row) not in blocked
+        ]
+        if not free:
+            return None
+        target = self._action_anchor() or self._action_pill_candidates()[0]
+        return min(
+            free,
+            key=lambda center: (
+                (center[0] - target[0]) ** 2 + (center[1] - target[1]) ** 2
+            ),
+        )
+
+    def _fit_action_pill(self, center: tuple[float, float]) -> Point:
+        """Move the pill's center so that the whole pill is inside the image."""
+        width, height = self._image_size()
+        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
+        x, y = center
         if width:
             x = min(max(x, half_width), width - half_width)
         if height:
-            if y + half_height > height:
-                y = anchor[1] - offset
             y = min(max(y, half_height), height - half_height)
         return round(x), round(y)
 
-    def _action_pill_svg(self) -> str:
+    def _shown_midpoints(self) -> list[Point]:
+        """Insert points, shown while a section is edited and no knob moves."""
+        if self._current_section is None or self._selected_knob_index is not None:
+            return []
+        return segment_midpoints(self._edit_temporary, self._edit_is_area_section)
+
+    def _action_pill_obstacles(
+        self, midpoints: list[Point]
+    ) -> list[tuple[Point, float]]:
+        """Centers and radii in image pixels of what the pill must not cover."""
+        if self._new_section:
+            points = circle_to_coordinates(self._new_section_points)
+            return [(point, self._px(KNOB_CATCH_RADIUS)) for point in points]
+        knob_radius = self._px(KNOB_CATCH_RADIUS)
+        midpoint_radius = self._px(MIDPOINT_CATCH_RADIUS)
+        return [(point, knob_radius) for point in self._edit_temporary] + [
+            (point, midpoint_radius) for point in midpoints
+        ]
+
+    def _action_pill_covers(
+        self, center: Point, obstacle: Point, radius: float
+    ) -> bool:
+        """Whether the pill at center covers a circle at obstacle."""
+        half_width, half_height = self._px(WIDTH / 2), self._px(HEIGHT / 2)
+        dx = max(abs(obstacle[0] - center[0]) - half_width, 0)
+        dy = max(abs(obstacle[1] - center[1]) - half_height, 0)
+        return dx**2 + dy**2 < radius**2
+
+    def _image_size(self) -> tuple[int, int]:
+        if self._current_image is None:
+            return 0, 0
+        return self._current_image.size
+
+    def _action_pill_svg(self, midpoints: list[Point]) -> str:
         if not self._is_action_pill_shown():
             return ""
-        center = self._action_pill_center()
+        center = self._action_pill_center(midpoints)
+        if center is None:
+            return ""
         finish_enabled = not self._new_section or has_enough_knobs(
             circle_to_coordinates(self._new_section_points), self._new_area_section
         )
@@ -856,9 +972,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             return False
         return None
 
-    def _midpoints_svg(self) -> str:
+    @staticmethod
+    def _midpoints_svg(midpoints: list[Point]) -> str:
         """Affordances to insert a knob. Drawn below the knobs, which win overlaps."""
-        midpoints = segment_midpoints(self._edit_temporary, self._edit_is_area_section)
         return "".join(
             MidpointCircle(
                 id=f"{EDIT_MIDPOINT_ID_PREFIX}{index}", x=point[0], y=point[1]
@@ -929,7 +1045,8 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             svg += Line(RUBBER_ID, *coordinates[-1], *self._preview_point).to_svg()
         return svg
 
-    def _edit_geometry(self) -> str:
+    def _edit_geometry(self, midpoints: list[Point] | None = None) -> str:
+        """The midpoints are the insert points shown, computed if not given."""
         if self._current_section is None:
             return ""
         svg = SectionShape(
@@ -939,8 +1056,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             editing=True,
             show_points=False,
         ).to_svg()
-        if self._selected_knob_index is None:
-            svg += self._midpoints_svg()
+        if midpoints is None:
+            midpoints = self._shown_midpoints()
+        svg += self._midpoints_svg(midpoints)
         svg += self._shift_preview_svg()
         partner = self._shift_partner_index()
         selected = self._selected_knob_index

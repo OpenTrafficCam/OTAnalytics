@@ -48,6 +48,9 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form i
     circle_to_coordinates,
     fit_into_workspace,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geometry import (  # noqa
+    segment_midpoints,
+)
 
 DEFAULT_IMAGE_SIZE = (640, 480)
 TRACK_IMAGE_SIZE = (2048, 2048)
@@ -2462,6 +2465,47 @@ class TestCanvasFormActionPill:
         self.start_new_section(canvas_form, [(300, 340)])
 
         assert canvas_form._action_pill_center() == (300, 302)
+
+    def test_pill_does_not_cover_another_point(self, canvas_form: Any) -> None:
+        """Pressing the covered point would finish the section instead."""
+        self.start_new_section(canvas_form, [(83, 138), (100, 100)])
+
+        assert canvas_form._action_pill_center() == (100, 62)
+
+    def test_pill_does_not_cover_an_insert_point(
+        self, canvas_form: Any, mock_section: Mock
+    ) -> None:
+        mock_section.get_coordinates.return_value = [
+            Coordinate(100, 176),
+            Coordinate(100, 100),
+        ]
+        canvas_form.start_section_geometry_editor(mock_section)
+
+        assert segment_midpoints(canvas_form._edit_temporary, False) == [(100, 138)]
+        assert canvas_form._action_pill_center() == (100, 62)
+
+    def test_pill_moves_to_a_free_place_if_all_places_nearby_are_taken(
+        self, canvas_form: Any
+    ) -> None:
+        points = [(300, 238), (300, 162), (355, 200), (245, 200), (300, 200)]
+        self.start_new_section(canvas_form, points)
+
+        center = canvas_form._action_pill_center()
+
+        assert center is not None
+        assert not any(
+            canvas_form._action_pill_covers(center, point, 14) for point in points
+        )
+        assert abs(center[0] - 300) < 120
+        assert abs(center[1] - 200) < 120
+
+    def test_pill_is_hidden_without_any_free_place(self, canvas_form: Any) -> None:
+        """The hotkeys and the right click still finish or cancel."""
+        canvas_form._current_image = Image.new("RGB", (66, 32))
+        self.start_new_section(canvas_form, [(33, 16)])
+
+        assert canvas_form._action_pill_center() is None
+        assert "edit-action-" not in canvas_form._overlay.content
 
     def test_pill_stays_inside_the_image(self, canvas_form: Any) -> None:
         self.start_new_section(canvas_form, [(630, 5)])
