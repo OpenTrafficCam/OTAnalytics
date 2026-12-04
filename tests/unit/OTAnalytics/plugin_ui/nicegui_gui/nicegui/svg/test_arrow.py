@@ -1,3 +1,4 @@
+from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.arrow import Arrow
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line_resources import LineResources
 
@@ -51,3 +52,25 @@ class TestLineResources:
         assert resources.to_svg(stale=True) == arrow.to_svg(stale=True)
         resources.clear()
         assert resources.to_svg() == ""
+
+    def test_shows_the_count_of_each_arrow_flow(self) -> None:
+        resources = LineResources({})
+        first = Arrow(id="arrow-a-b", x1=0, y1=0, x2=1, y2=1, flow_id=FlowId("1"))
+        second = Arrow(id="arrow-b-a", x1=1, y1=1, x2=0, y2=0, flow_id=FlowId("2"))
+        resources.add(first)
+        resources.add(second)
+
+        resources.show_counts({FlowId("1"): 3})
+
+        assert first.count == 3
+        assert second.count is None
+        assert first.id == "arrow-a-b"
+
+    def test_arrow_without_flow_keeps_its_count(self) -> None:
+        resources = LineResources({})
+        arrow = create_arrow(count=7)
+        resources.add(arrow)
+
+        resources.show_counts({FlowId("1"): 3})
+
+        assert arrow.count == 7

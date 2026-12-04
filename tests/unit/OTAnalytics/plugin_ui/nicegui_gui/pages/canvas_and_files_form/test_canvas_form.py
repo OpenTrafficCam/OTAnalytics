@@ -2336,6 +2336,7 @@ class TestCanvasFormPresentation:
 
         arrow = canvas_form._flows.lines["arrow-start-section-end-section"]
         assert arrow.count == 42
+        assert arrow.flow_id == FlowId("flow")
         content = self.content(canvas_form)
         assert '<g id="arrow-start-section-end-section" class="ota-flow">' in content
         assert '<text y="4">42</text>' in content
@@ -2358,6 +2359,25 @@ class TestCanvasFormPresentation:
         content = self.content(canvas_form)
         assert '<text y="4">12</text>' in content
         assert '<text y="4">7</text>' not in content
+
+    def test_redrawn_arrow_shows_the_known_count(self, canvas_form: Any) -> None:
+        """Selecting or redrawing flows uses the counts the table published."""
+        start_section, end_section, start_calculator, end_calculator = arrow_mocks()
+        canvas_form.set_flow_counts({FlowId("flow"): 5})
+        draw = {
+            "start_section": start_section,
+            "end_section": end_section,
+            "start_refpt_calculator": start_calculator,
+            "end_refpt_calculator": end_calculator,
+            "flow_id": FlowId("flow"),
+        }
+        canvas_form.draw_arrow(**draw)
+
+        canvas_form.delete_element("all")
+        canvas_form.set_flow_counts({FlowId("flow"): 6})
+        canvas_form.draw_arrow(**draw)
+
+        assert canvas_form._flows.lines["arrow-start-section-end-section"].count == 6
 
     def test_arrow_of_flow_without_count_has_no_badge(self, canvas_form: Any) -> None:
         start_section, end_section, start_calculator, end_calculator = arrow_mocks()

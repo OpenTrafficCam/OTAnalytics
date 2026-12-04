@@ -2,6 +2,7 @@ import math
 from dataclasses import dataclass
 from html import escape
 
+from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.primitives import fmt, screen_px
 
 CURVATURE = 0.12
@@ -12,7 +13,11 @@ HEAD = '<polygon class="head" points="0,0 -12,-5 -12,5"/>'
 
 @dataclass
 class Arrow:
-    """Flow drawn as a curve from start to end, with its track count."""
+    """Flow drawn as a curve from start to end, with its track count.
+
+    The flow id identifies the count of the arrow. It is None for an arrow that
+    belongs to no flow, which shows no count.
+    """
 
     id: str
     x1: float
@@ -20,6 +25,7 @@ class Arrow:
     x2: float
     y2: float
     count: int | None = None
+    flow_id: FlowId | None = None
 
     def control_point(self) -> tuple[float, float]:
         """Midpoint, moved left of the direction by 12 % of the length."""

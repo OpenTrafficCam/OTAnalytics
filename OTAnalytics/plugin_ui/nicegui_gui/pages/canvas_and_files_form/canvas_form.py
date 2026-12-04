@@ -304,8 +304,6 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._flows_outdated = False
         # Track counts shown by the flow table, by flow
         self._flow_counts: dict[FlowId, int] = {}
-        # Flow of each drawn arrow, by arrow id
-        self._arrow_flows: dict[str, FlowId] = {}
         self._screen_scale = 1.0
         self._shift_anchor: Point | None = None
         self._shift_hovered_forward: bool | None = None
@@ -1027,8 +1025,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
     def set_flow_counts(self, counts: Mapping[FlowId, int]) -> None:
         """Show the track counts of the flow table on the drawn arrows."""
         self._flow_counts = dict(counts)
-        for arrow_id, flow_id in self._arrow_flows.items():
-            self._flows.lines[arrow_id].count = self._flow_counts.get(flow_id)
+        self._flows.show_counts(self._flow_counts)
         self.draw_all()
 
     def _new_section_svg(self) -> str:
@@ -1360,17 +1357,15 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             y1=int(start_y),
             y2=int(end_y),
             count=None if flow_id is None else self._flow_counts.get(flow_id),
+            flow_id=flow_id,
         )
         self._flows.add(arrow)
-        if flow_id is not None:
-            self._arrow_flows[arrow.id] = flow_id
         self.draw_all()
 
     def delete_element(self, tag_or_id: str) -> None:
         if tag_or_id == TAG_SELECTED_SECTION:
             return
         self._flows.clear()
-        self._arrow_flows.clear()
         self._sections.clear()
         # Redraw, otherwise the overlay keeps showing what was removed until the
         # next item is drawn, e.g. after removing the last section.
