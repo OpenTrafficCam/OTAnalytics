@@ -52,6 +52,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.section_resources import (
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.shift_ring import (
     BACKWARD_SUFFIX,
     FORWARD_SUFFIX,
+    HALF_GAP,
     ShiftRing,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geometry import (  # noqa
@@ -62,6 +63,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     has_enough_knobs,
     insert_knob,
     insert_knob_at_segment,
+    is_in_ring,
     minimum_knob_count,
     open_area,
     ring_half_at,
@@ -765,18 +767,23 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             point,
             self._px(SHIFT_RING_INNER_RADIUS),
             self._px(SHIFT_RING_OUTER_RADIUS),
+            self._px(HALF_GAP),
         )
         return half if half in self._shift_targets() else None
 
     def _is_in_shift_ring(self, point: Point) -> bool:
-        """Whether the point is on the ring or in its hole."""
+        """Whether the point is on the ring, in its hole or between its halves.
+
+        The geometry is the one drawn by the shift ring, so the knob stays where
+        it is wherever the browser shows the ring.
+        """
         if self._shift_anchor is None:
             return False
-        return (
-            closest_knob_index(
-                [self._shift_anchor], point, self._px(SHIFT_RING_OUTER_RADIUS)
-            )
-            is not None
+        return is_in_ring(
+            self._shift_anchor,
+            point,
+            self._px(SHIFT_RING_OUTER_RADIUS),
+            self._px(HALF_GAP),
         )
 
     def _shift_ring_svg(self) -> str:
@@ -978,7 +985,12 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             else:
                 self._on_pointer_down(e)
 
-    def _on_move(self, point: Point) -> None:
+    def _on_move(self, point: Point, element_id: str | None = None) -> None:
+        """Handle a mouse movement over the element the browser reports, if any.
+
+        A half of the shift ring reported by the browser wins over the geometry,
+        e.g. on its outline, which reaches beyond the ring's radius.
+        """
         if self._new_section:
             self._preview_point = point
             self.draw_all()
@@ -986,8 +998,15 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self._mouse_position = point
             if self._selected_knob_index is not None:
                 self._last_knob_motion = time.monotonic()
-                if self._is_in_shift_ring(point):
-                    hovered = self._shift_ring_half_at(point)
+                reported = self._shift_half_from_element_id(element_id)
+                if reported is not None and reported not in self._shift_targets():
+                    reported = None
+                if reported is not None or self._is_in_shift_ring(point):
+                    hovered = (
+                        reported
+                        if reported is not None
+                        else self._shift_ring_half_at(point)
+                    )
                     changed = hovered != self._shift_hovered_forward
                     self._shift_hovered_forward = hovered
                     if changed:
@@ -1091,7 +1110,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
 
     def on_svg_pointer_move(self, e: dict) -> None:
         if self._accepts_input():
-            self._on_move(svg_event_to_point(e))
+            self._on_move(svg_event_to_point(e), e.get(ELEMENT_ID))
 
     def on_svg_pointer_up(self, e: dict) -> None:
         if self._accepts_input():

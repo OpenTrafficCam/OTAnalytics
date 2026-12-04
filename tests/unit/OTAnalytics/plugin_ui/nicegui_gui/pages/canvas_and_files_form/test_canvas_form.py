@@ -1551,6 +1551,50 @@ class TestCanvasFormSectionGeometryEditor:
 
         assert canvas_form._edit_temporary[1] == (110, 20)
 
+    def test_knob_stays_over_the_outer_edge_of_the_moved_out_half(
+        self, canvas_form: Any
+    ) -> None:
+        """The forward half is drawn moved outwards by half of the gap."""
+        self.pick_up(canvas_form, 1)
+
+        canvas_form.on_svg_pointer_move(svg_event(153, 20, knob_id(1)))
+
+        assert canvas_form._edit_temporary[1] == (110, 20)
+        assert canvas_form._shift_hovered_forward is True
+
+    def test_knob_stays_over_the_outline_the_browser_reports(
+        self, canvas_form: Any
+    ) -> None:
+        """The outline of a half reaches beyond the ring's radius."""
+        self.pick_up(canvas_form, 1)
+
+        canvas_form.on_svg_pointer_move(svg_event(155, 20, "edit-shift-forward"))
+
+        assert canvas_form._edit_temporary[1] == (110, 20)
+        assert canvas_form._shift_hovered_forward is True
+        assert 'class="ota-section editing preview"' in canvas_form._edit_geometry()
+
+    def test_reported_half_that_is_unavailable_is_ignored(
+        self, canvas_form: Any
+    ) -> None:
+        """The last knob of a line cannot be shifted forward."""
+        self.pick_up(canvas_form, 2)
+
+        canvas_form.on_svg_pointer_move(svg_event(300, 20, "edit-shift-forward"))
+
+        assert canvas_form._edit_temporary[2] == (300, 20)
+        assert canvas_form._shift_hovered_forward is None
+
+    def test_gap_between_the_halves_previews_nothing_and_keeps_the_knob(
+        self, canvas_form: Any
+    ) -> None:
+        self.pick_up(canvas_form, 1)
+
+        canvas_form.on_svg_pointer_move(svg_event(111, 50, knob_id(1)))
+
+        assert canvas_form._edit_temporary[1] == (110, 20)
+        assert canvas_form._shift_hovered_forward is None
+
     def test_shift_ring_is_shown_only_when_mouse_is_still(
         self, canvas_form: Any
     ) -> None:

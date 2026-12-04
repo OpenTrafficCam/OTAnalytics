@@ -7,6 +7,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     has_enough_knobs,
     insert_knob,
     insert_knob_at_segment,
+    is_in_ring,
     minimum_knob_count,
     open_area,
     ring_half_at,
@@ -236,3 +237,22 @@ class TestShiftRing:
     )
     def test_ring_half_at(self, point: tuple[int, int], expected: bool | None) -> None:
         assert ring_half_at((100, 100), point, 14, 40) is expected
+
+
+class TestRingWithGap:
+    """Halves moved outwards by 1.5, like the shift ring draws them."""
+
+    def test_outer_edge_of_a_moved_half_is_on_the_ring(self) -> None:
+        assert ring_half_at((0, 0), (43, 0), 18, 42, half_gap=1.5) is True
+        assert ring_half_at((0, 0), (-43, 0), 18, 42, half_gap=1.5) is False
+
+    def test_gap_between_the_halves_is_on_no_half(self) -> None:
+        assert ring_half_at((0, 0), (1, 30), 18, 42, half_gap=1.5) is None
+
+    def test_ring_contains_its_halves_hole_and_gap(self) -> None:
+        for point in [(43, 0), (-43, 0), (1, 30), (0, 0), (1, 41)]:
+            assert is_in_ring((0, 0), point, 42, half_gap=1.5)
+
+    def test_ring_ends_outside_of_its_halves(self) -> None:
+        assert not is_in_ring((0, 0), (44, 0), 42, half_gap=1.5)
+        assert not is_in_ring((0, 0), (0, 43), 42, half_gap=1.5)

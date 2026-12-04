@@ -1,6 +1,8 @@
 """UI independent geometry helpers for the section editor on the WebUI canvas."""
 
 Point = tuple[int, int]
+# Position between pixels, e.g. of a shape moved by a fraction of a pixel
+FloatPoint = tuple[float, float]
 
 MINIMUM_LINE_SECTION_KNOBS = 2
 MINIMUM_AREA_SECTION_KNOBS = 3
@@ -41,7 +43,7 @@ def open_area(coordinates: list[Point], is_area_section: bool) -> list[Point]:
     return list(coordinates)
 
 
-def _squared_distance(first: Point, second: Point) -> float:
+def _squared_distance(first: FloatPoint, second: FloatPoint) -> float:
     return (first[0] - second[0]) ** 2 + (first[1] - second[1]) ** 2
 
 
@@ -59,7 +61,7 @@ def closest_knob_index(
     return closest
 
 
-def _projection(start: Point, end: Point, point: Point) -> float:
+def _projection(start: FloatPoint, end: FloatPoint, point: FloatPoint) -> float:
     """Relative position of the point projected onto the segment from start to end.
 
     0 means the projection is at start, 1 at end. Values outside [0, 1] lie
@@ -74,7 +76,9 @@ def _projection(start: Point, end: Point, point: Point) -> float:
     return algebraic_dot / squared_length
 
 
-def _squared_distance_to_segment(start: Point, end: Point, point: Point) -> float:
+def _squared_distance_to_segment(
+    start: FloatPoint, end: FloatPoint, point: FloatPoint
+) -> float:
     position = min(max(_projection(start, end, point), 0.0), 1.0)
     closest = (
         start[0] + position * (end[0] - start[0]),
@@ -222,14 +226,37 @@ def shift_target_index(
 
 
 def ring_half_at(
-    center: Point, point: Point, inner_radius: float, outer_radius: float
+    center: Point,
+    point: Point,
+    inner_radius: float,
+    outer_radius: float,
+    half_gap: float = 0.0,
 ) -> bool | None:
     """Half of a ring around center that contains point.
 
     True is the right (forward) half, False the left (backward) half. None if the
-    point is not on the ring.
+    point is not on the ring. Each half is moved outwards by half_gap, as drawn by
+    the shift ring, so a point in the gap between them is on neither half.
     """
-    distance = _squared_distance(center, point)
+    offset = point[0] - center[0]
+    if offset >= half_gap:
+        forward = True
+    elif offset <= -half_gap:
+        forward = False
+    else:
+        return None
+    half_center = (center[0] + (half_gap if forward else -half_gap), center[1])
+    distance = _squared_distance(half_center, point)
     if not inner_radius**2 <= distance <= outer_radius**2:
         return None
-    return point[0] >= center[0]
+    return forward
+
+
+def is_in_ring(
+    center: Point, point: Point, outer_radius: float, half_gap: float = 0.0
+) -> bool:
+    """Whether the point is on a ring drawn like in ring_half_at, in its hole or
+    in the gap between its halves."""
+    start = (center[0] - half_gap, center[1])
+    end = (center[0] + half_gap, center[1])
+    return _squared_distance_to_segment(start, end, point) <= outer_radius**2
