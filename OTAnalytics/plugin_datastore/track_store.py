@@ -3,7 +3,16 @@ from bisect import bisect
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import Any, Callable, Generator, Iterable, Iterator, Optional, Sequence
+from typing import (
+    Any,
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+    Optional,
+    Sequence,
+    cast,
+)
 
 import numpy
 import pandas
@@ -737,7 +746,7 @@ class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
         }
         tracks_to_cut = list(cut_indices.keys())
         cut_tracks_df = self._dataset.loc[tracks_to_cut].copy()
-        index_as_df = cut_tracks_df.index.to_frame(
+        index_as_df = cast(MultiIndex, cut_tracks_df.index).to_frame(
             name=[track.TRACK_ID, track.OCCURRENCE]
         )
         index_as_df["cumcount"] = index_as_df.groupby(level=LEVEL_TRACK_ID).transform(
@@ -762,11 +771,12 @@ class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
     def get_max_confidences_for(self, track_ids: TrackIdSet) -> dict[str, float]:
         track_id_strings = [track_id.id for track_id in track_ids]
         try:
-            return (
+            return cast(
+                dict[str, float],
                 self._dataset.loc[track_id_strings][track.CONFIDENCE]
                 .groupby(level=[LEVEL_TRACK_ID])
                 .max()
-                .to_dict()
+                .to_dict(),
             )
         except KeyError as cause:
             raise TrackDoesNotExistError(
