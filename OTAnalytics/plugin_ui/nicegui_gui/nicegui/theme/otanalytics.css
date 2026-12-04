@@ -1040,11 +1040,12 @@ body:has(.ota-app) {
     cursor: move;
 }
 
-/* Wide enough to show around the shift ring */
+/* Sizes shared with canvas_form.py are set on the overlay, see
+   svg/measurements.py */
 .ota-knob .halo {
     stroke: #fff;
     stroke-opacity: 0.25;
-    stroke-width: 40;
+    stroke-width: var(--ota-knob-halo);
     opacity: 0;
 }
 
@@ -1107,13 +1108,13 @@ body:has(.ota-app) {
 .ota-knob .hit {
     stroke: #000;
     stroke-opacity: 0;
-    stroke-width: 28;
+    stroke-width: var(--ota-knob-hit);
     pointer-events: stroke;
 }
 
 /* Keeps the pointer on the knob while it follows the mouse */
 .ota-knob.moving .hit {
-    stroke-width: 400;
+    stroke-width: var(--ota-knob-moving-hit);
 }
 
 .ota-rubber {
@@ -1140,7 +1141,7 @@ body:has(.ota-app) {
 
 .ota-mid:hover {
     stroke: #fff;
-    stroke-width: 24;
+    stroke-width: var(--ota-mid-hover);
 }
 
 .ota-mid:hover + .ota-mid-core {

@@ -36,6 +36,12 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.knob import (
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line import Line
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.line_resources import LineResources
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.measurements import (
+    KNOB_HALO_DIAMETER,
+    KNOB_HIT_DIAMETER,
+    MIDPOINT_HOVER_DIAMETER,
+    css_properties,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.midpoint_circle import MidpointCircle
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.polyline import Polyline
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.primitives import dot
@@ -85,10 +91,9 @@ ELEMENT_ID = "element_id"
 
 NEW_SECTION_ID = "new-section-id"
 RUBBER_ID = "rubber"
-# In screen pixels, about the hit area of a knob, see otanalytics.css
-KNOB_CATCH_RADIUS = 15
-# In screen pixels, the hovered edge of an insert point, see otanalytics.css
-MIDPOINT_CATCH_RADIUS: Final = 12
+# In screen pixels, the hit areas the browser uses, see measurements.py
+KNOB_CATCH_RADIUS: Final = KNOB_HIT_DIAMETER / 2
+MIDPOINT_CATCH_RADIUS: Final = MIDPOINT_HOVER_DIAMETER / 2
 EDIT_MIDPOINT_ID_PREFIX = "edit-mid-"
 EDIT_SHIFT_ID: Final = "edit-shift"
 EDIT_ACTION_ID: Final = "edit-action"
@@ -104,9 +109,12 @@ SHIFT_RING_INNER_RADIUS: Final = 18
 SHIFT_RING_OUTER_RADIUS: Final = 42
 SHIFT_RING_IDLE_SECONDS: Final = 0.3
 SHIFT_RING_POLL_SECONDS: Final = 0.1
-# Distance of the pill's center below its knob: the knob's halo (20), a gap (2)
-# and half the pill (16). Nothing else of the knob is drawn while the pill shows.
-ACTION_PILL_OFFSET: Final = 38
+# Space between the pill and the halo of its knob, in screen pixels
+ACTION_PILL_GAP: Final = 2
+# Distance of the pill's center below its knob, in screen pixels, so that the pill
+# keeps clear of the knob's halo. Nothing else of the knob is drawn while the pill
+# shows.
+ACTION_PILL_OFFSET: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + HEIGHT / 2
 SCALE_EVENT = "scalechange"
 RELEASE_ELSEWHERE_EVENT = "editorrelease"
 
@@ -324,6 +332,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         # set, as the layer copies the image's source.
         self._overlay = self._background_image.add_layer()
         self._overlay.classes(OVERLAY_CLASS)
+        self._overlay.style(css_properties())
         self._overlay.on(
             "svg:pointerdown",
             lambda e: self.handle_svg_pointer_down(e.args),

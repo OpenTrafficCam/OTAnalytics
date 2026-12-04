@@ -7,6 +7,9 @@ from unittest.mock import patch
 from nicegui import ui
 from nicegui.testing import User
 
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.measurements import (
+    css_properties,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.theme.global_theme import (
     FONTS_DIR,
     FONTS_ROUTE,
@@ -48,6 +51,13 @@ class TestCanvasOverlayStylesheet:
 
     def test_focus_mode_shows_crosshair_on_the_canvas_image(self) -> None:
         assert "cursor: crosshair" in css_rule(".ota-canvas:has(> .ota-focus) > img")
+
+    def test_uses_every_measurement_shared_with_the_canvas(self) -> None:
+        css = Path(STYLESHEET).read_text(encoding="utf-8")
+
+        for declaration in css_properties().split("; "):
+            name = declaration.split(":")[0]
+            assert f"var({name})" in css, name
 
 
 class TestStylesheet:
