@@ -543,6 +543,7 @@ body:has(.ota-app) {
    image leaves the row of the editor toolbar free below it. */
 .ota-workspace {
     --ota-editor-toolbar-height: 44px;
+
     position: relative;
     display: flex;
     flex-direction: column;
