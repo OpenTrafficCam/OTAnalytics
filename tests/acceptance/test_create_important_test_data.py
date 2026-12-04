@@ -23,7 +23,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.add_track_form.container import (
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form import (
     MARKER_INTERACTIVE_IMAGE,
 )
-from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.container import (
+from OTAnalytics.plugin_ui.nicegui_gui.pages.configuration_bar.container import (
     MARKER_TAB_FLOW,
     MARKER_TAB_SECTION,
 )
@@ -62,6 +62,8 @@ from tests.utils.playwright_helpers import (
     get_test_files_from_data_dir,
     load_main_page,
     navigate_and_prepare,
+    open_group,
+    open_tab,
     save_canvas,
     save_project_as,
     search_for_marker_element,
@@ -96,7 +98,7 @@ VISUALIZATION_LAYER_SCREENSHOTS = [
 
 
 def _select_flow(page: Page, flow_name: str) -> None:
-    search_for_marker_element(page, MARKER_TAB_FLOW).first.click()
+    open_group(page, MARKER_TAB_FLOW)
     search_for_marker_element(page, MARKER_FLOW_TABLE).locator(
         "tbody tr", has_text=flow_name
     ).first.click()
@@ -165,7 +167,7 @@ class TestCreateImportantTestData:
             assert track_file.exists(), f"Test track file missing: {track_file}"
 
         # Add video
-        search_for_marker_element(page, MARKER_VIDEO_TAB).first.click()
+        open_tab(page, MARKER_VIDEO_TAB)
 
         add_video_via_picker(page, resource_manager, video_file)
 
@@ -174,12 +176,12 @@ class TestCreateImportantTestData:
         click_table_cell_with_text(page, video_file.name)
 
         # Add tracks
-        search_for_marker_element(page, MARKER_TRACK_TAB).first.click()
+        open_tab(page, MARKER_TRACK_TAB)
         for track_file in track_files:
             add_track_via_picker(page, resource_manager, track_file)
 
         # Switch to Sections tab
-        search_for_marker_element(page, MARKER_TAB_SECTION).first.click()
+        open_group(page, MARKER_TAB_SECTION)
 
         # Clicks are in pixels of the displayed canvas, not of the image
         image = search_for_marker_element(page, MARKER_INTERACTIVE_IMAGE).locator("img")
@@ -188,7 +190,7 @@ class TestCreateImportantTestData:
             positions = [(x * scale, y * scale) for x, y in points]
             create_section(page, resource_manager, name, positions=positions)
 
-        search_for_marker_element(page, MARKER_TAB_FLOW).first.click()
+        open_group(page, MARKER_TAB_FLOW)
         first, second = SECTIONS
         flows = {
             f"{first} --> {second}": (first, second),
