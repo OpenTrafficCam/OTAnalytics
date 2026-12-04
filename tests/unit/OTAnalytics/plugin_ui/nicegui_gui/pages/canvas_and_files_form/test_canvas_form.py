@@ -1554,16 +1554,52 @@ class TestCanvasFormSectionGeometryEditor:
 
         assert canvas_form._edit_temporary[1] == (110, 20)
 
-    def test_knob_stays_over_the_outer_edge_of_the_moved_out_half(
+    def test_ring_without_a_reported_half_keeps_the_knob_and_clears_the_preview(
         self, canvas_form: Any
     ) -> None:
-        """The forward half is drawn moved outwards by half of the gap."""
+        """Only the browser's hit target chooses the preview, not the position."""
         self.pick_up(canvas_form, 1)
+        canvas_form.on_svg_pointer_move(svg_event(135, 20, "edit-shift-forward"))
 
-        canvas_form.on_svg_pointer_move(svg_event(153, 20, knob_id(1)))
+        canvas_form.on_svg_pointer_move(svg_event(135, 20, knob_id(1)))
 
         assert canvas_form._edit_temporary[1] == (110, 20)
-        assert canvas_form._shift_hovered_forward is True
+        assert canvas_form._shift_hovered_forward is None
+        assert "preview" not in canvas_form._edit_geometry()
+
+    def test_unavailable_half_keeps_the_knob_and_clears_the_preview(
+        self, canvas_form: Any
+    ) -> None:
+        """The first knob of a line cannot be shifted backward."""
+        self.pick_up(canvas_form, 0)
+        canvas_form.on_svg_pointer_move(svg_event(35, 20, "edit-shift-forward"))
+
+        canvas_form.on_svg_pointer_move(svg_event(-15, 20))
+
+        assert canvas_form._edit_temporary[0] == (10, 20)
+        assert canvas_form._shift_hovered_forward is None
+
+    def test_moving_out_of_the_ring_clears_the_preview(self, canvas_form: Any) -> None:
+        self.pick_up(canvas_form, 1)
+        canvas_form.on_svg_pointer_move(svg_event(135, 20, "edit-shift-forward"))
+
+        canvas_form.on_svg_pointer_move(svg_event(200, 90, knob_id(1)))
+
+        assert canvas_form._edit_temporary[1] == (200, 90)
+        assert canvas_form._shift_hovered_forward is None
+        assert "preview" not in canvas_form._edit_geometry()
+
+    @pytest.mark.asyncio
+    async def test_click_on_the_outline_shifts_the_knob(self, canvas_form: Any) -> None:
+        """The outline of a half reaches beyond the ring's radius."""
+        self.pick_up(canvas_form, 1)
+
+        await canvas_form.handle_svg_pointer_down(
+            svg_event(155, 20, "edit-shift-forward")
+        )
+
+        assert canvas_form._edit_temporary == [(10, 20), (210, 20), (110, 20)]
+        assert canvas_form._selected_knob_index == 2
 
     def test_knob_stays_over_the_outline_the_browser_reports(
         self, canvas_form: Any

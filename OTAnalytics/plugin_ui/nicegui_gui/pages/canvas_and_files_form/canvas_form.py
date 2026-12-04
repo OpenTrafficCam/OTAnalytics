@@ -67,7 +67,6 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     is_in_ring,
     minimum_knob_count,
     open_area,
-    ring_half_at,
     segment_midpoints,
     shift_knob,
     shift_target_index,
@@ -879,19 +878,6 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             forward: target for forward, target in targets.items() if target is not None
         }
 
-    def _shift_ring_half_at(self, point: Point) -> bool | None:
-        """Available half of the shift ring under the point."""
-        if self._shift_anchor is None:
-            return None
-        half = ring_half_at(
-            self._shift_anchor,
-            point,
-            self._px(SHIFT_RING_INNER_RADIUS),
-            self._px(SHIFT_RING_OUTER_RADIUS),
-            self._px(HALF_GAP),
-        )
-        return half if half in self._shift_targets() else None
-
     def _is_in_shift_ring(self, point: Point) -> bool:
         """Whether the point is on the ring, in its hole or between its halves.
 
@@ -1110,8 +1096,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
     def _on_move(self, point: Point, element_id: str | None = None) -> None:
         """Handle a mouse movement over the element the browser reports, if any.
 
-        A half of the shift ring reported by the browser wins over the geometry,
-        e.g. on its outline, which reaches beyond the ring's radius.
+        The half of the shift ring the browser reports chooses the preview.
+        Anywhere else inside the ring, e.g. in its center, between its halves or on
+        an unavailable half, the knob stays where it is without a preview.
         """
         if self._new_section:
             self._preview_point = point
@@ -1124,13 +1111,8 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
                 if reported is not None and reported not in self._shift_targets():
                     reported = None
                 if reported is not None or self._is_in_shift_ring(point):
-                    hovered = (
-                        reported
-                        if reported is not None
-                        else self._shift_ring_half_at(point)
-                    )
-                    changed = hovered != self._shift_hovered_forward
-                    self._shift_hovered_forward = hovered
+                    changed = reported != self._shift_hovered_forward
+                    self._shift_hovered_forward = reported
                     if changed:
                         self.draw_all()
                 else:

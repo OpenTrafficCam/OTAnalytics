@@ -225,38 +225,15 @@ def shift_target_index(
     return target % count if is_area_section and count > 1 else None
 
 
-def ring_half_at(
-    center: Point,
-    point: Point,
-    inner_radius: float,
-    outer_radius: float,
-    half_gap: float = 0.0,
-) -> bool | None:
-    """Half of a ring around center that contains point.
-
-    True is the right (forward) half, False the left (backward) half. None if the
-    point is not on the ring. Each half is moved outwards by half_gap, as drawn by
-    the shift ring, so a point in the gap between them is on neither half.
-    """
-    offset = point[0] - center[0]
-    if offset >= half_gap:
-        forward = True
-    elif offset <= -half_gap:
-        forward = False
-    else:
-        return None
-    half_center = (center[0] + (half_gap if forward else -half_gap), center[1])
-    distance = _squared_distance(half_center, point)
-    if not inner_radius**2 <= distance <= outer_radius**2:
-        return None
-    return forward
-
-
 def is_in_ring(
     center: Point, point: Point, outer_radius: float, half_gap: float = 0.0
 ) -> bool:
-    """Whether the point is on a ring drawn like in ring_half_at, in its hole or
-    in the gap between its halves."""
+    """Whether the point is on a ring around center, in its hole or in the gap
+    between its halves.
+
+    Each half of the ring is moved outwards by half_gap, as drawn by the shift
+    ring.
+    """
     start = (center[0] - half_gap, center[1])
     end = (center[0] + half_gap, center[1])
     return _squared_distance_to_segment(start, end, point) <= outer_radius**2

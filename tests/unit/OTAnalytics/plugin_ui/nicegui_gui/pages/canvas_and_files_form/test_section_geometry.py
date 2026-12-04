@@ -10,7 +10,6 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     is_in_ring,
     minimum_knob_count,
     open_area,
-    ring_half_at,
     shift_knob,
     shift_target_index,
 )
@@ -226,28 +225,9 @@ class TestShiftRing:
     ) -> None:
         assert shift_target_index(3, index, forward, is_area) == expected
 
-    @pytest.mark.parametrize(
-        "point, expected",
-        [
-            ((130, 100), True),
-            ((70, 100), False),
-            ((100, 100), None),
-            ((200, 100), None),
-        ],
-    )
-    def test_ring_half_at(self, point: tuple[int, int], expected: bool | None) -> None:
-        assert ring_half_at((100, 100), point, 14, 40) is expected
-
 
 class TestRingWithGap:
     """Halves moved outwards by 1.5, like the shift ring draws them."""
-
-    def test_outer_edge_of_a_moved_half_is_on_the_ring(self) -> None:
-        assert ring_half_at((0, 0), (43, 0), 18, 42, half_gap=1.5) is True
-        assert ring_half_at((0, 0), (-43, 0), 18, 42, half_gap=1.5) is False
-
-    def test_gap_between_the_halves_is_on_no_half(self) -> None:
-        assert ring_half_at((0, 0), (1, 30), 18, 42, half_gap=1.5) is None
 
     def test_ring_contains_its_halves_hole_and_gap(self) -> None:
         for point in [(43, 0), (-43, 0), (1, 30), (0, 0), (1, 41)]:
