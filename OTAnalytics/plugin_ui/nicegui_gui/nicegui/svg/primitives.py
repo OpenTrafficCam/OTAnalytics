@@ -1,7 +1,7 @@
 """Building blocks of the canvas overlay markup.
 
 The markup carries geometry and state classes only. Its styling lives in
-otanalytics.css (see docs/otanalytics-overlay-spec.md).
+otanalytics.css.
 """
 
 from html import escape

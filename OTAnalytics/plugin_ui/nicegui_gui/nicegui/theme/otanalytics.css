@@ -877,7 +877,7 @@ body:has(.ota-app) {
 }
 
 /* Canvas overlay: sections, flows and the section editor, drawn as svg by
-   canvas_form.py. See docs/otanalytics-overlay-spec.md */
+   canvas_form.py */
 .ota-overlay {
     --ota-s: 1;
     --sage: #b4cbc0;

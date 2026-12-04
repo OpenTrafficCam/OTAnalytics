@@ -122,7 +122,7 @@ ACTION_PILL_OFFSET_X: Final = KNOB_HALO_DIAMETER / 2 + ACTION_PILL_GAP + WIDTH /
 SCALE_EVENT = "scalechange"
 RELEASE_ELSEWHERE_EVENT = "editorrelease"
 
-# Styled by otanalytics.css, see docs/otanalytics-overlay-spec.md
+# Styled by otanalytics.css
 CANVAS_CLASS = "ota-canvas"
 OVERLAY_CLASS = "ota-overlay"
 FOCUS_CLASS = "ota-focus"
