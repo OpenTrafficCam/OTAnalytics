@@ -1,6 +1,7 @@
 import time
+from collections.abc import Iterable, Mapping
 from html import escape
-from typing import Any, Final, Iterable, Optional, Self
+from typing import Any, Final, Optional, Self
 
 from nicegui import events, ui
 from nicegui.elements.interactive_image import InteractiveImage, InteractiveImageLayer
@@ -17,6 +18,7 @@ from OTAnalytics.application.resources.resource_manager import (
     HotKeys,
     ResourceManager,
 )
+from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.action_pill import (
@@ -289,6 +291,10 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._sections: SectionResource = SectionResource({})
         self._flows: LineResources = LineResources({})
         self._flows_outdated = False
+        # Track counts shown by the flow table, by flow
+        self._flow_counts: dict[FlowId, int] = {}
+        # Flow of each drawn arrow, by arrow id
+        self._arrow_flows: dict[str, FlowId] = {}
         self._screen_scale = 1.0
         self._shift_anchor: Point | None = None
         self._shift_hovered_forward: bool | None = None
@@ -881,6 +887,13 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._flows_outdated = outdated
         self.draw_all()
 
+    def set_flow_counts(self, counts: Mapping[FlowId, int]) -> None:
+        """Show the track counts of the flow table on the drawn arrows."""
+        self._flow_counts = dict(counts)
+        for arrow_id, flow_id in self._arrow_flows.items():
+            self._flows.lines[arrow_id].count = self._flow_counts.get(flow_id)
+        self.draw_all()
+
     def _new_section_svg(self) -> str:
         coordinates = circle_to_coordinates(self._new_section_points)
         svg = ""
@@ -1185,7 +1198,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         end_refpt_calculator: SectionRefPointCalculator,
         arrow_style: dict | None = None,
         tags: list[str] | None = None,
-        count: int | None = None,
+        flow_id: FlowId | None = None,
     ) -> None:
         start_x, start_y = start_refpt_calculator.get_reference_point(start_section)
         end_x, end_y = end_refpt_calculator.get_reference_point(end_section)
@@ -1195,15 +1208,18 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             x2=int(end_x),
             y1=int(start_y),
             y2=int(end_y),
-            count=count,
+            count=None if flow_id is None else self._flow_counts.get(flow_id),
         )
         self._flows.add(arrow)
+        if flow_id is not None:
+            self._arrow_flows[arrow.id] = flow_id
         self.draw_all()
 
     def delete_element(self, tag_or_id: str) -> None:
         if tag_or_id == TAG_SELECTED_SECTION:
             return
         self._flows.clear()
+        self._arrow_flows.clear()
         self._sections.clear()
         # Redraw, otherwise the overlay keeps showing what was removed until the
         # next item is drawn, e.g. after removing the last section.

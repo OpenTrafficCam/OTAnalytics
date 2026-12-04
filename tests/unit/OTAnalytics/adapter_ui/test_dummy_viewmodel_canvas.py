@@ -1,4 +1,4 @@
-"""What the view model draws on the canvas: section names and flow counts."""
+"""What the view model draws on the canvas: section names and flows."""
 
 from unittest.mock import Mock
 
@@ -68,24 +68,19 @@ class TestCanvasItems:
         texts = [call.kwargs["text"] for call in canvas.draw_section.call_args_list]
         assert texts == ["North", "South"]
 
-    def test_arrow_shows_assigned_tracks_of_flow(self) -> None:
+    def test_arrow_is_drawn_for_its_flow(self) -> None:
         target, canvas, _ = create_target([FLOW], {FLOW.id: 12})
 
         target.refresh_items_on_canvas()
 
-        assert canvas.draw_arrow.call_args.kwargs["count"] == 12
+        assert canvas.draw_arrow.call_args.kwargs["flow_id"] == FLOW.id
 
-    def test_arrow_without_count_has_none(self) -> None:
-        target, canvas, _ = create_target([FLOW], {})
-
-        target.refresh_items_on_canvas()
-
-        assert canvas.draw_arrow.call_args.kwargs["count"] is None
-
-    def test_counts_are_read_once_for_all_arrows(self) -> None:
+    def test_drawing_does_not_count_the_assigned_tracks(self) -> None:
+        """Counting may create the assignments. The canvas shows the counts of the
+        flow table instead."""
         target, canvas, application = create_target([FLOW, OTHER_FLOW], {})
 
         target.refresh_items_on_canvas()
 
         assert canvas.draw_arrow.call_count == 2
-        application.number_of_tracks_assigned_to_each_flow.assert_called_once()
+        application.number_of_tracks_assigned_to_each_flow.assert_not_called()

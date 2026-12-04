@@ -21,6 +21,7 @@ from OTAnalytics.application.resources.resource_manager import (
     HotKeys,
     ResourceManager,
 )
+from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.geometry import Coordinate
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
@@ -2261,12 +2262,13 @@ class TestCanvasFormPresentation:
             text="Area",
         )
         start_section, end_section, start_calculator, end_calculator = arrow_mocks()
+        canvas_form.set_flow_counts({FlowId("flow"): 3})
         canvas_form.draw_arrow(
             start_section=start_section,
             end_section=end_section,
             start_refpt_calculator=start_calculator,
             end_refpt_calculator=end_calculator,
-            count=3,
+            flow_id=FlowId("flow"),
         )
 
         content = self.content(canvas_form)
@@ -2275,13 +2277,14 @@ class TestCanvasFormPresentation:
 
     def test_draw_arrow_shows_count(self, canvas_form: Any) -> None:
         start_section, end_section, start_calculator, end_calculator = arrow_mocks()
+        canvas_form.set_flow_counts({FlowId("flow"): 42})
 
         canvas_form.draw_arrow(
             start_section=start_section,
             end_section=end_section,
             start_refpt_calculator=start_calculator,
             end_refpt_calculator=end_calculator,
-            count=42,
+            flow_id=FlowId("flow"),
         )
 
         arrow = canvas_form._flows.lines["arrow-start-section-end-section"]
@@ -2289,6 +2292,38 @@ class TestCanvasFormPresentation:
         content = self.content(canvas_form)
         assert '<g id="arrow-start-section-end-section" class="ota-flow">' in content
         assert '<text y="4">42</text>' in content
+
+    def test_new_counts_update_the_drawn_arrows(self, canvas_form: Any) -> None:
+        """The table got new counts, e.g. after an assignment that kept the
+        assignment up to date."""
+        start_section, end_section, start_calculator, end_calculator = arrow_mocks()
+        canvas_form.set_flow_counts({FlowId("flow"): 7})
+        canvas_form.draw_arrow(
+            start_section=start_section,
+            end_section=end_section,
+            start_refpt_calculator=start_calculator,
+            end_refpt_calculator=end_calculator,
+            flow_id=FlowId("flow"),
+        )
+
+        canvas_form.set_flow_counts({FlowId("flow"): 12})
+
+        content = self.content(canvas_form)
+        assert '<text y="4">12</text>' in content
+        assert '<text y="4">7</text>' not in content
+
+    def test_arrow_of_flow_without_count_has_no_badge(self, canvas_form: Any) -> None:
+        start_section, end_section, start_calculator, end_calculator = arrow_mocks()
+
+        canvas_form.draw_arrow(
+            start_section=start_section,
+            end_section=end_section,
+            start_refpt_calculator=start_calculator,
+            end_refpt_calculator=end_calculator,
+            flow_id=FlowId("flow"),
+        )
+
+        assert canvas_form._flows.lines["arrow-start-section-end-section"].count is None
 
     def test_disabled_canvas_ignores_editor_input(
         self, canvas_form: Any, mock_section: Mock

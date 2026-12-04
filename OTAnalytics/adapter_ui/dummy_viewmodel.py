@@ -1251,7 +1251,6 @@ class DummyViewModel(
             )
 
     def _draw_arrow_for_selected_flows(self) -> None:
-        counts = self.get_tracks_assigned_to_each_flow()
         for flow in self._get_selected_flows():
             if start_section := self._application.get_section_for(flow.start):
                 if end_section := self._application.get_section_for(flow.end):
@@ -1267,7 +1266,7 @@ class DummyViewModel(
                         start_refpt_calculator=start_refpt_calculator,
                         end_refpt_calculator=end_refpt_calculator,
                         tags=[LINE_SECTION],
-                        count=counts.get(flow.id),
+                        flow_id=flow.id,
                     )
 
     def _get_section_refpt_calculator(
