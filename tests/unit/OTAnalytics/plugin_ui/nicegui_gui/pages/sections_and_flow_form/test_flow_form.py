@@ -243,6 +243,23 @@ def tracks_column_classes(user: User) -> str:
     return str(column.get("classes", ""))
 
 
+class TestTrackCounts:
+    async def test_observers_get_the_counts_shown_in_the_table(
+        self, user: User, resource_manager: ResourceManager
+    ) -> None:
+        viewmodel = create_viewmodel()
+        target = await open_flow_form(user, viewmodel, resource_manager)
+        observer = Mock()
+        target.register_count_observer(observer)
+        viewmodel.get_tracks_assigned_to_each_flow.reset_mock()
+        viewmodel.get_tracks_assigned_to_each_flow.return_value = {FLOW_ID: 12}
+
+        target.notify_events(EventRepositoryEvent([Mock()], []))
+
+        observer.assert_called_once_with({FLOW_ID: 12})
+        viewmodel.get_tracks_assigned_to_each_flow.assert_called_once_with()
+
+
 class TestOutdatedAssignment:
     async def test_changes_mark_the_assignment_outdated(
         self, user: User, resource_manager: ResourceManager
