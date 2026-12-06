@@ -1437,7 +1437,7 @@ dev = [
     { name = "types-pyyaml", specifier = "==6.0.12.20260906" },
     { name = "types-rasterio", specifier = "==1.5.2.20261122" },
     { name = "types-requests", specifier = "==2.33.0.20261006" },
-    { name = "types-seaborn", specifier = "==0.13.2.20261006" },
+    { name = "types-seaborn", specifier = "==0.13.2.20261122" },
     { name = "types-shapely", specifier = "==2.1.0.20260728" },
     { name = "types-tqdm", specifier = "==4.70.0.20261122" },
 ]
@@ -2499,16 +2499,16 @@ wheels = [
 
 [[package]]
 name = "types-seaborn"
-version = "0.13.2.20261006"
+version = "0.13.2.20261122"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pandas-stubs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a4/34/edc30350ef36e0de71ee2e5f76f54d3d2c2073fe0d6872f4272f9ec24abe/types_seaborn-0.13.2.20261006.tar.gz", hash = "sha256:159c8e572dcec89263de2a84eb4071519c655383bbee66767061566880eb3a8c", size = 30080, upload-time = "2026-10-06T08:16:01.119Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d0/dc/04fa76fb65fa3f97a6d76471dc678cdfc1e3a7d2a7b8fcee6d7295afb374/types_seaborn-0.13.2.20261122.tar.gz", hash = "sha256:3d55878eb5343b21041ff063ff21012fcfeb4d3d854fa90a9ef42788ec3e3b20", size = 30359, upload-time = "2026-11-22T09:01:12.146Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/2e/c463d868786f726004be726d5042ace43c49a156a48d53d3ca43d56888ab/types_seaborn-0.13.2.20261006-py3-none-any.whl", hash = "sha256:3bc4c6fdfa9f5a2d5d5d8fe99cba6b3c501fec702cfc57ba10604d2d59ac4570", size = 40860, upload-time = "2026-10-06T08:16:00.116Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/58/5a7a71bf5a4acf1249c984d6b5325d6833a90fb374e3746200603eddf623/types_seaborn-0.13.2.20261122-py3-none-any.whl", hash = "sha256:01c572852cb14d293f9f3f9e0213c18f79a4fa77a8bb9cbe44f6ace35d62995c", size = 41139, upload-time = "2026-11-22T09:01:11.131Z" },
 ]
 
 [[package]]
