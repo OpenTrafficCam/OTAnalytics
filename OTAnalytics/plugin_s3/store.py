@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING, AsyncContextManager
 
 import aioboto3
+import botocore.handlers
 
 from OTAnalytics.plugin_s3.config.s3 import S3Config
 
@@ -38,6 +39,11 @@ class S3Store:
                 yields a configured S3 client for performing S3 operations.
         """
         session = aioboto3.Session()
+        # Ceph addresses buckets of other tenants as "<tenant>:<bucket>", which
+        # botocore's client-side bucket name validation rejects.
+        session.events.unregister(
+            "before-parameter-build.s3", botocore.handlers.validate_bucket_name
+        )
         return session.client(
             "s3",
             endpoint_url=self._config.endpoint_url,
