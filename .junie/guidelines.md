@@ -34,8 +34,8 @@ OTAnalytics/
 - **Language**: Python 3.12+
 - **GUI Frameworks**: CustomTkinter, NiceGUI
 - **Web Frameworks**: FastAPI, Uvicorn
-- **Data Processing**: Pandas, NumPy, Shapely
-- **Visualization**: Matplotlib, Seaborn
+- **Data Processing**: Polars, NumPy, Shapely
+- **Visualization**: OpenCV (track layers), Pillow
 - **Testing**: pytest, pytest-cov, pytest-benchmark
 - **Code Quality**: Black, Flake8, isort, mypy, pre-commit
 - **Build Tool**: Hatch
