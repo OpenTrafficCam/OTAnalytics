@@ -3,6 +3,7 @@ from typing import Optional
 
 from OTAnalytics.adapter_ui.flow_adapter import SectionRefPointCalculator
 from OTAnalytics.adapter_ui.helpers import WidgetPositionProvider
+from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.section import Section
 
 TAG_SELECTED_SECTION: str = "selected_section"
@@ -26,6 +27,7 @@ class AbstractCanvas(WidgetPositionProvider):
         end_refpt_calculator: SectionRefPointCalculator,
         arrow_style: dict | None = None,
         tags: list[str] | None = None,
+        flow_id: FlowId | None = None,
     ) -> None:
         raise NotImplementedError
 
