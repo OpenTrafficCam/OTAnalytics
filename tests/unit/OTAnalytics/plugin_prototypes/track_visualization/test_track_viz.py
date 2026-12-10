@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
@@ -32,6 +33,7 @@ from OTAnalytics.domain.track import (
 )
 from OTAnalytics.domain.track_id_provider import TrackIdProvider
 from OTAnalytics.domain.track_repository import TrackRepository, TrackRepositoryEvent
+from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 from OTAnalytics.plugin_datastore.python_track_store import (
     PythonDetection,
     PythonTrack,
@@ -572,6 +574,13 @@ class TestStartEndPointPlotter:
         assert mock_plot_dataframe.call_count == call_count
 
 
+class NotIterablePolarsTrackIdSet(PolarsTrackIdSet):
+    """Fails if the ids are taken one by one instead of as polars Series."""
+
+    def __iter__(self) -> Iterator[TrackId]:
+        raise AssertionError("Track ids must not be iterated.")
+
+
 class TestDataFrameProviderFilter:
     @pytest.fixture
     def filter_input(self) -> DataFrame:
@@ -630,6 +639,28 @@ class TestDataFrameProviderFilter:
         assert result.equals(expected)
         data_provider.get_data.assert_called_once()
         id_filter.get_ids.assert_called_once()
+
+    def test_filter_by_id_with_polars_track_id_set(
+        self, data_provider: Mock, filter_input: DataFrame
+    ) -> None:
+        id_filter = Mock(spec=TrackIdProvider)
+        id_filter.get_ids.return_value = NotIterablePolarsTrackIdSet([TrackId("1")])
+
+        result = FilterById(data_provider, id_filter).get_data()
+
+        expected = filter_input.filter(pl.col(track.TRACK_ID) == "1")
+        assert result.equals(expected)
+
+    def test_filter_by_id_with_empty_polars_track_id_set(
+        self, data_provider: Mock, filter_input: DataFrame
+    ) -> None:
+        id_filter = Mock(spec=TrackIdProvider)
+        id_filter.get_ids.return_value = PolarsTrackIdSet()
+
+        result = FilterById(data_provider, id_filter).get_data()
+
+        assert result.is_empty()
+        assert result.schema == filter_input.schema
 
     def test_filter_by_id_with_no_index_set(self, data_provider: Mock) -> None:
         data_provider.get_data.return_value = DataFrame({"classification": ["car"]})

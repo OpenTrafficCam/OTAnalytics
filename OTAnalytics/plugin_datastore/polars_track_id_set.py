@@ -30,6 +30,14 @@ class PolarsTrackIdSet(TrackIdSet):
             return self.__eq__(PolarsTrackIdSet(other))
         return False
 
+    def as_series(self) -> pl.Series:
+        """Provide the unique track ids as polars Series of strings.
+
+        Returns:
+            pl.Series: the track ids.
+        """
+        return self._series
+
     def __iter__(self) -> Iterator[TrackId]:
         for id_str in self._series:
             yield TrackId(id_str)

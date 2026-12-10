@@ -46,6 +46,7 @@ from OTAnalytics.domain.track_repository import (
     TrackRepository,
     TrackRepositoryEvent,
 )
+from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 from OTAnalytics.plugin_datastore.polars_track_store import PolarsDataFrameProvider
 from OTAnalytics.plugin_datastore.track_store import PandasDataFrameProvider
 from OTAnalytics.plugin_filter.dataframe_filter import DataFrameFilterBuilder
@@ -210,8 +211,13 @@ class FilterById(PolarsDataFrameProvider):
                 f"{track.TRACK_ID} must be a column of DataFrame for filtering to work."
             )
 
-        ids = [unpack(track_id) for track_id in self._filter.get_ids()]
-        return data.filter(pl.col(track.TRACK_ID).is_in(ids))
+        return data.filter(pl.col(track.TRACK_ID).is_in(self._ids_as_series()))
+
+    def _ids_as_series(self) -> pl.Series:
+        track_ids = self._filter.get_ids()
+        if isinstance(track_ids, PolarsTrackIdSet):
+            return track_ids.as_series()
+        return pl.Series([unpack(track_id) for track_id in track_ids], dtype=pl.String)
 
 
 class FilterByClassification(PolarsDataFrameProvider):
