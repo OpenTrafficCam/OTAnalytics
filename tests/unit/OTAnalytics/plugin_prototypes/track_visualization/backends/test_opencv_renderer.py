@@ -291,7 +291,7 @@ class TestOpenCvRenderer:
         assert abs(crossing_alpha - over(int(image[40, 20, 3]), 2)) <= 1
 
     def test_render_polyline_overlapping_itself_not_like_two_tracks(self) -> None:
-        """A track is one stroke, like a matplotlib path, not one stroke per pass."""
+        """A track is one stroke, drawn as one path, not one stroke per pass."""
         line: list[list[float]] = [[10, 10], [90, 10]]
         back_and_forth = render(polylines([*line, [10, 10]], [0], [HALF_BLUE_CATEGORY]))
         two_tracks = render(polylines(line + line, [0, 2], [HALF_BLUE_CATEGORY] * 2))

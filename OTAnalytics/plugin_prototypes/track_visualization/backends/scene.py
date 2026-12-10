@@ -16,7 +16,7 @@ EMPTY_STARTS = numpy.empty(0, dtype=numpy.int64)
 class Symbol(StrEnum):
     """Marker symbols supported by all array based backends.
 
-    The values match existing plotting library marker names, e.g. matplotlib.
+    The values follow the common marker names of plotting libraries.
     """
 
     CIRCLE = "o"

@@ -61,16 +61,13 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     FilterByOccurrence,
     FilterByVideo,
     FlowLayerPlotter,
-    MatplotlibPlotterImplementation,
     PlotterPrototype,
     PolarsDataFrameProvider,
     PolarsTrackProvider,
     PolarsTracksOffsetProvider,
     SectionLayerPlotter,
-    TrackGeometryPlotter,
     TrackImageFactory,
     TrackPlotterFactory,
-    TrackStartEndPointPlotter,
 )
 
 LONG_IN_THE_PAST = datetime(
@@ -166,18 +163,6 @@ class TracksNotAssignedToSelection(PolarsDataFrameProvider):
                 self._track_repository,
             ),
         ).get_data()
-
-
-def create_track_geometry_plotter(
-    polars_data_provider: PolarsDataFrameProvider,
-    color_palette_provider: ColorPaletteProvider,
-    alpha: float,
-) -> MatplotlibPlotterImplementation:
-    return TrackGeometryPlotter(
-        polars_data_provider,
-        color_palette_provider,
-        alpha=alpha,
-    )
 
 
 class VisualizationBuilder:
@@ -386,14 +371,6 @@ class VisualizationBuilder:
         all_tracks_plotter = self._wrap_plotter_with_cache(track_geometry_plotter)
         return all_tracks_plotter
 
-    @cached_property
-    def all_tracks_plotter_implementation(self) -> MatplotlibPlotterImplementation:
-        return create_track_geometry_plotter(
-            self._get_data_provider_all_filters_with_offset(),
-            self._color_palette_provider,
-            alpha=ALPHA_ALL_TRACKS_PLOTTER,
-        )
-
     def _create_highlight_tracks_intersecting_sections_plotter(self) -> Plotter:
         return self._create_cached_section_layer_plotter(
             self._create_highlight_tracks_intersecting_section_factory(
@@ -530,14 +507,6 @@ class VisualizationBuilder:
             track_start_end_point_plotter
         )
         return start_end_point_plotter
-
-    @cached_property
-    def start_end_point_plotter_implementation(self) -> MatplotlibPlotterImplementation:
-        return TrackStartEndPointPlotter(
-            self._get_data_provider_class_filter_with_offset(),
-            self._color_palette_provider,
-            alpha=ALPHA_HIGHLIGHT_START_END_POINTS,
-        )
 
     def _create_highlight_tracks_assigned_to_flows_plotter(
         self, flow_state: FlowState, get_assignments: GetRoadUserAssignments

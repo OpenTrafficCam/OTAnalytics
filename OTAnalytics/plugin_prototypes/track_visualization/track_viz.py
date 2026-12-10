@@ -3,13 +3,6 @@ from typing import Iterable, Optional
 
 import numpy
 import polars as pl
-from matplotlib.axes import Axes
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.collections import LineCollection
-from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
-from matplotlib.ticker import NullFormatter, NullLocator
-from mpl_toolkits.axes_grid1 import Divider, Size
 from PIL import Image
 from polars import DataFrame
 
@@ -39,7 +32,7 @@ from OTAnalytics.domain.section import (
     SectionRepository,
     SectionRepositoryEvent,
 )
-from OTAnalytics.domain.track import H, Track, TrackId, TrackImage, W, X, Y, unpack
+from OTAnalytics.domain.track import Track, TrackId, TrackImage, unpack
 from OTAnalytics.domain.track_id_provider import TrackIdProvider
 from OTAnalytics.domain.track_repository import (
     TrackListObserver,
@@ -58,10 +51,7 @@ FRAME_OFFSET = 1
 
 ENCODING = "UTF-8"
 DPI = 100
-COLOR = "color"
 DEFAULT_COLOR = "black"
-PREVIOUS_X = "previous_x"
-PREVIOUS_Y = "previous_y"
 LINEWIDTH_TRACK = 0.6
 TRACK_START_SYMBOL = ">"
 TRACK_END_SYMBOL = "s"
@@ -505,147 +495,6 @@ class CachedPolarsTrackProvider(PolarsTrackProvider, TrackListObserver):
         self._cache_df = self._sort_tracks(cache_without_cut_tracks)
 
 
-class MatplotlibPlotterImplementation(ABC):
-    """Abstraction to plot on a matplotlib axes"""
-
-    @abstractmethod
-    def plot(self, axes: Axes) -> None:
-        pass
-
-
-def create_line_segments(track_df: DataFrame) -> numpy.ndarray:
-    """
-    Create line segments connecting consecutive detections of each track.
-
-    Args:
-        track_df (DataFrame): detections sorted by track id and occurrence.
-
-    Returns:
-        numpy.ndarray: segments of shape (n, 2, 2) as
-            [[previous x, previous y], [current x, current y]].
-    """
-    segments = (
-        track_df.select(
-            pl.col(track.X).shift(1).over(track.TRACK_ID).alias(PREVIOUS_X),
-            pl.col(track.Y).shift(1).over(track.TRACK_ID).alias(PREVIOUS_Y),
-            pl.col(track.X),
-            pl.col(track.Y),
-        )
-        .drop_nulls()
-        .to_numpy()
-    )
-    return segments.reshape(-1, 2, 2)
-
-
-def plot_track_lines(
-    track_df: DataFrame,
-    axes: Axes,
-    color_palette: dict[str, str],
-    alpha: float,
-) -> None:
-    """
-    Plot the tracks as one line collection per classification.
-
-    Args:
-        track_df (DataFrame): tracks to plot
-        axes (Axes): axes to plot on
-        color_palette (dict[str, str]): colors per classification
-        alpha (float): transparency of the lines
-    """
-    for (classification,), data in track_df.group_by(
-        track.TRACK_CLASSIFICATION, maintain_order=True
-    ):
-        lc = LineCollection(
-            list(create_line_segments(data)),
-            colors=color_palette.get(str(classification), DEFAULT_COLOR),
-            linewidth=LINEWIDTH_TRACK,
-            alpha=alpha,
-            label=classification,
-        )
-        axes.add_collection(lc)
-
-
-class TrackGeometryPlotter(MatplotlibPlotterImplementation):
-    """Plot geometry of tracks."""
-
-    def __init__(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float = 0.5,
-    ) -> None:
-        self._data_provider = data_provider
-        self._color_palette_provider = color_palette_provider
-        self._alpha = alpha
-
-    def plot(self, axes: Axes) -> None:
-        data = self._data_provider.get_data()
-        if not data.is_empty():
-            self._plot_dataframe(data, axes)
-
-    def _plot_dataframe(self, track_df: DataFrame, axes: Axes) -> None:
-        """
-        Plot given tracks on the given axes with the given transparency (alpha)
-
-        Args:
-            track_df (DataFrame): tracks to plot
-            axes (Axes): axes to plot on
-        """
-        plot_track_lines(
-            track_df, axes, self._color_palette_provider.get(), self._alpha
-        )
-
-
-def scatter(data: DataFrame, axes: Axes, marker: str) -> None:
-    axes.scatter(
-        data.get_column(track.X).to_numpy(),
-        data.get_column(track.Y).to_numpy(),
-        c=data.get_column(COLOR).to_list(),
-        marker=marker,
-        s=START_END_MARKER_AREA,
-    )
-
-
-class TrackStartEndPointPlotter(MatplotlibPlotterImplementation):
-    """Plot start and end points of tracks"""
-
-    def __init__(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float = 0.5,
-    ) -> None:
-        self._data_provider = data_provider
-        self._color_palette_provider = color_palette_provider
-        self._alpha = alpha
-
-    def plot(self, axes: Axes) -> None:
-        data = self._data_provider.get_data()
-        if not data.is_empty():
-            self._plot_dataframe(data, axes)
-
-    def _plot_dataframe(self, track_df: DataFrame, axes: Axes) -> None:
-        """
-        Plot start and end points of given tracks on the axes.
-
-        Args:
-            track_df (DataFrame): tracks to plot start and end points of
-            axes (Axes): axes to plot on
-        """
-        color_palette = self._color_palette_provider.get()
-        points = track_df.select(
-            track.TRACK_ID,
-            track.X,
-            track.Y,
-            pl.col(track.TRACK_CLASSIFICATION)
-            .cast(pl.Utf8)
-            .replace_strict(color_palette, default=DEFAULT_COLOR)
-            .alias(COLOR),
-        ).group_by(track.TRACK_ID, maintain_order=True)
-        scatter(points.first(), axes, TRACK_START_SYMBOL)
-        scatter(points.last(), axes, TRACK_END_SYMBOL)
-
-
 class FilterByVideo(PolarsDataFrameProvider):
     """
     Filter the data of the other data provider using the video name / path of the
@@ -691,99 +540,6 @@ class FilterByFrame(PolarsDataFrameProvider):
         return track_df.filter(pl.col(track.FRAME) == current_frame)
 
 
-class TrackBoundingBoxPlotter(MatplotlibPlotterImplementation):
-    """Plot bounding boxes of detections."""
-
-    def __init__(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        track_view_state: TrackViewState,
-        alpha: float = 0.5,
-        linewidth: float = 1.0,
-    ) -> None:
-        self._data_provider = data_provider
-        self._color_palette_provider = color_palette_provider
-        self._track_view_state = track_view_state
-        self._alpha = alpha
-        self._linewidth = linewidth
-
-    def plot(self, axes: Axes) -> None:
-        data = self._data_provider.get_data()
-        if not data.is_empty():
-            self._plot_dataframe(data, axes)
-
-    def _plot_dataframe(self, track_df: DataFrame, axes: Axes) -> None:
-        """
-        Plot given tracks on the given axes with the given transparency (alpha)
-
-        Args:
-            track_df (DataFrame): tracks to plot
-            axes (Axes): axes to plot on
-        """
-        color_palette = self._color_palette_provider.get()
-        for row in track_df.select(X, Y, W, H, track.TRACK_CLASSIFICATION).iter_rows(
-            named=True
-        ):
-            color = color_palette[row[track.TRACK_CLASSIFICATION]]
-            axes.add_patch(
-                Rectangle(
-                    xy=(row[X], row[Y]),
-                    width=row[W],
-                    height=row[H],
-                    fc="none",
-                    linewidth=self._linewidth,
-                    color=color,
-                    alpha=self._alpha,
-                )
-            )
-
-
-class TrackPointPlotter(MatplotlibPlotterImplementation):
-    """Plot point of bounding boxes of detections."""
-
-    def __init__(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float = 0.5,
-        markersize: float = 3.0,
-        marker: str = "o",
-    ) -> None:
-        self._data_provider = data_provider
-        self._color_palette_provider = color_palette_provider
-        self._alpha = alpha
-        self._markersize = markersize
-        self._marker = marker
-
-    def plot(self, axes: Axes) -> None:
-        data = self._data_provider.get_data()
-        if not data.is_empty():
-            self._plot_dataframe(data, axes)
-
-    def _plot_dataframe(self, track_df: DataFrame, axes: Axes) -> None:
-        """
-        Plot given tracks on the given axes with the given transparency (alpha)
-
-        Args:
-            track_df (DataFrame): tracks to plot
-            axes (Axes): axes to plot on
-        """
-        color_palette = self._color_palette_provider.get()
-        for (classification,), data in track_df.group_by(
-            track.TRACK_CLASSIFICATION, maintain_order=True
-        ):
-            axes.plot(
-                data.get_column(X).to_numpy(),
-                data.get_column(Y).to_numpy(),
-                linestyle="none",
-                marker=self._marker,
-                markersize=self._markersize,
-                color=color_palette[str(classification)],
-                alpha=self._alpha,
-            )
-
-
 class TrackImageFactory(ABC):
     """Factory to create TrackImage objects."""
 
@@ -793,149 +549,8 @@ class TrackImageFactory(ABC):
         raise NotImplementedError
 
 
-class MultiMatplotlibTrackPlotter(MatplotlibPlotterImplementation):
-    """
-    Implementation of the TrackPlotter interface using matplotlib.
-    """
-
-    def __init__(self, plotters: list[MatplotlibPlotterImplementation]) -> None:
-        self._plotters = plotters
-
-    def plot(self, axes: Axes) -> None:
-        for plotter in self._plotters:
-            plotter.plot(axes)
-
-
-class MatplotlibTrackPlotter(TrackPlotter):
-    """
-    Implementation of the TrackPlotter interface using matplotlib.
-    """
-
-    def __init__(
-        self,
-        plotter: MatplotlibPlotterImplementation,
-        track_image_factory: TrackImageFactory,
-    ) -> None:
-        self._plotter = plotter
-        self._track_image_factory = track_image_factory
-
-    def plot(
-        self,
-        width: int,
-        height: int,
-    ) -> TrackImage:
-        """
-        Plot the tracks and section as image.
-
-        Args:
-            width (int): width of the image
-            height (int): height of the image
-
-        Returns:
-            TrackImage: image containing tracks and sections
-        """
-        image_width = width / DPI
-        image_height = height / DPI
-        figure = self._create_figure(width=image_width, height=image_height)
-        axes = self._create_axes(image_width, image_height, figure)
-        self._plotter.plot(axes)
-        self._style_axes(width, height, axes)
-        return self.convert_to_track_image(figure, axes)
-
-    def _create_axes(self, width: float, height: float, figure: Figure) -> Axes:
-        """
-        Create axes to plot on.
-
-        Args:
-            width (int): width of the axes
-            height (int): height of the axes
-            figure (Figure): figure object to add the axis to
-
-        Returns:
-            Axes: axes object with the given width and height
-        """
-        # The first items are for padding and the second items are for the axes.
-        # sizes are in inch.
-        horizontal = [Size.Fixed(0.0), Size.Fixed(width)]
-        vertical = [Size.Fixed(0.0), Size.Fixed(height)]
-
-        divider = Divider(
-            fig=figure,
-            pos=(0, 0, 1, 1),
-            horizontal=horizontal,
-            vertical=vertical,
-            aspect=False,
-        )
-        # The width and height of the rectangle are ignored.
-        axes = figure.add_axes(
-            divider.get_position(), axes_locator=divider.new_locator(nx=1, ny=1)
-        )
-        axes.xaxis.set_major_locator(NullLocator())
-        axes.xaxis.set_minor_locator(NullLocator())
-        axes.yaxis.set_major_locator(NullLocator())
-        axes.yaxis.set_minor_locator(NullLocator())
-        axes.xaxis.set_major_formatter(NullFormatter())
-        axes.xaxis.set_minor_formatter(NullFormatter())
-        axes.yaxis.set_major_formatter(NullFormatter())
-        axes.yaxis.set_minor_formatter(NullFormatter())
-        return axes
-
-    def _style_axes(self, width: int, height: int, axes: Axes) -> None:
-        """
-        Style axes object to show the image and tracks correctly.
-
-        Args:
-            width (int): width of the axes
-            height (int): height of the axes
-            axes (Axes): axes object to be styled
-        """
-        axes.set(
-            xlabel="",
-            ylabel="",
-            xticklabels=[],
-            yticklabels=[],
-        )
-        axes.get_xaxis().set_visible(False)
-        axes.get_yaxis().set_visible(False)
-        axes.set_ylim(0, height)
-        axes.set_xlim(0, width)
-        axes.patch.set_alpha(0.0)
-        axes.invert_yaxis()
-
-    def _create_figure(self, width: float, height: float) -> Figure:
-        """
-        Create figure to be plotted on.
-
-        Returns:
-            Figure: figure to be plotted on
-        """
-        figure = Figure(figsize=(width, height), dpi=DPI)
-        figure.patch.set_alpha(0.0)
-        return figure
-
-    def convert_to_track_image(self, figure: Figure, axes: Axes) -> TrackImage:
-        """
-        Convert the content of the axes into an image.
-
-        Args:
-            figure (Figure): figure containing the axes object
-            axes (Axes): axes object to convert
-
-        Returns:
-            TrackImage: image containing the content of the axes object
-        """
-        canvas = FigureCanvasAgg(figure)
-        canvas.draw()
-        bbox_contents = canvas.copy_from_bbox(axes.bbox)
-        left, bottom, right, top = bbox_contents.get_extents()
-
-        image_array = numpy.asarray(bbox_contents)
-        image_array = image_array.reshape([top - bottom, right - left, 4])
-        return self._track_image_factory.create(image_array)
-
-
 class TrackPlotterFactory(ABC):
-    """Creates the track plotters of one render backend."""
+    """Creates the track plotters."""
 
     @abstractmethod
     def create_track_geometry_plotter(
@@ -944,7 +559,7 @@ class TrackPlotterFactory(ABC):
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
     ) -> TrackPlotter:
-        """Plotter drawing each track as a line, like `TrackGeometryPlotter`."""
+        """Plotter drawing each track as a line."""
         raise NotImplementedError
 
     @abstractmethod
@@ -954,8 +569,7 @@ class TrackPlotterFactory(ABC):
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
     ) -> TrackPlotter:
-        """Plotter drawing start and end of each track, like
-        `TrackStartEndPointPlotter`."""
+        """Plotter drawing a marker at the start and end of each track."""
         raise NotImplementedError
 
     @abstractmethod
@@ -966,8 +580,7 @@ class TrackPlotterFactory(ABC):
         alpha: float,
         linewidth: float,
     ) -> TrackPlotter:
-        """Plotter drawing the bounding box of each detection, like
-        `TrackBoundingBoxPlotter`."""
+        """Plotter drawing the bounding box of each detection."""
         raise NotImplementedError
 
     @abstractmethod
@@ -979,88 +592,8 @@ class TrackPlotterFactory(ABC):
         markersize: float,
         marker: str,
     ) -> TrackPlotter:
-        """Plotter drawing a marker per detection, like `TrackPointPlotter`."""
+        """Plotter drawing a marker per detection."""
         raise NotImplementedError
-
-
-class MatplotlibTrackPlotterFactory(TrackPlotterFactory):
-    """Creates the matplotlib based track plotters."""
-
-    def __init__(
-        self,
-        track_image_factory: TrackImageFactory,
-        track_view_state: TrackViewState,
-    ) -> None:
-        self._track_image_factory = track_image_factory
-        self._track_view_state = track_view_state
-
-    def create_track_geometry_plotter(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float,
-    ) -> TrackPlotter:
-        return self._wrap(
-            TrackGeometryPlotter(
-                data_provider,
-                color_palette_provider,
-                alpha=alpha,
-            )
-        )
-
-    def create_track_start_end_point_plotter(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float,
-    ) -> TrackPlotter:
-        return self._wrap(
-            TrackStartEndPointPlotter(
-                data_provider,
-                color_palette_provider,
-                alpha=alpha,
-            )
-        )
-
-    def create_track_bounding_box_plotter(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float,
-        linewidth: float,
-    ) -> TrackPlotter:
-        return self._wrap(
-            TrackBoundingBoxPlotter(
-                data_provider,
-                color_palette_provider,
-                self._track_view_state,
-                alpha=alpha,
-                linewidth=linewidth,
-            )
-        )
-
-    def create_track_point_plotter(
-        self,
-        data_provider: PolarsDataFrameProvider,
-        color_palette_provider: ColorPaletteProvider,
-        alpha: float,
-        markersize: float,
-        marker: str,
-    ) -> TrackPlotter:
-        return self._wrap(
-            TrackPointPlotter(
-                data_provider,
-                color_palette_provider,
-                alpha=alpha,
-                markersize=markersize,
-                marker=marker,
-            )
-        )
-
-    def _wrap(self, implementation: MatplotlibPlotterImplementation) -> TrackPlotter:
-        return MatplotlibTrackPlotter(
-            implementation, track_image_factory=self._track_image_factory
-        )
 
 
 class PilImageFactory(TrackImageFactory):

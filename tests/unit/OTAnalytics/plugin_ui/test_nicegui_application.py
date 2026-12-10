@@ -12,9 +12,11 @@ from OTAnalytics.adapter_ui.local_file_providers import (
 )
 from OTAnalytics.application.run_configuration import RunConfiguration
 from OTAnalytics.application.upload_otconfig import NoOtconfigUpload
-from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend import (
-    ENV_PLOT_BACKEND,
-    PlotBackend,
+from OTAnalytics.plugin_prototypes.track_visualization.backends.array_track_plotter import (  # noqa
+    ArrayTrackPlotterFactory,
+)
+from OTAnalytics.plugin_prototypes.track_visualization.backends.opencv_renderer import (
+    OpenCvRenderer,
 )
 from OTAnalytics.plugin_s3.config.env_vars import (
     ENV_DATA_TRANSFER_MODE,
@@ -77,14 +79,15 @@ class TestOtAnalyticsNiceGuiApplicationStarter:
         assert isinstance(target.progressbar_builder, NiceguiProgressbarBuilder)
 
 
-class TestPlotBackend:
-    def test_renders_with_opencv_by_default(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delenv(ENV_PLOT_BACKEND, raising=False)
+class TestTrackPlotterFactory:
+    def test_renders_with_opencv(self) -> None:
         target = create_target(create_given())
+        target.__dict__["track_image_factory"] = Mock()
 
-        assert target.plot_backend == PlotBackend.OPENCV
+        factory = target.track_plotter_factory
+
+        assert isinstance(factory, ArrayTrackPlotterFactory)
+        assert isinstance(factory._renderer, OpenCvRenderer)
 
     def test_visualization_uses_the_configured_track_plotter_factory(self) -> None:
         target = create_target(create_given())

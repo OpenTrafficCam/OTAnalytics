@@ -66,8 +66,8 @@ class ArrayTrackPlotter(TrackPlotter):
 class ArrayTrackPlotterFactory(TrackPlotterFactory):
     """Creates track plotters rendering with the given array based backend.
 
-    Sizes given in points, as used by matplotlib, are converted into pixels with the
-    resolution of the matplotlib plotters, so that all backends look alike.
+    Sizes given in typographic points are converted into pixels with the
+    resolution `DPI`, so that all backends look alike.
     """
 
     def __init__(
