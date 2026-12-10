@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import cached_property
-from typing import Callable, Optional, Sequence
+from typing import Optional, Sequence
 
 from polars import DataFrame
 

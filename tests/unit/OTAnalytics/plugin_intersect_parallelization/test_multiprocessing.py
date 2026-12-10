@@ -1,4 +1,5 @@
-from typing import Callable, Iterable, cast
+from collections.abc import Callable
+from typing import Iterable, cast
 from unittest.mock import Mock, patch
 
 import pytest

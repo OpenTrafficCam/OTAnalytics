@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
 from bisect import bisect
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import Any, Callable, Generator, Iterable, Iterator, Optional, Sequence
+from typing import Any, Generator, Iterable, Iterator, Optional, Sequence
 
 import numpy
 import pandas

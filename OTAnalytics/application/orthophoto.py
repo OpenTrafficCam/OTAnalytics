@@ -1,8 +1,8 @@
 """Everything a project needs to place Geo-only Track Files on its Orthophoto."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from OTAnalytics.application.state import CurrentOrthophoto
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
