@@ -279,7 +279,7 @@ class PolarsTrackSegmentDataset(TrackSegmentDataset):
 
     def apply(self, consumer: Callable[[dict], None]) -> None:
         for row in self._segments.to_dicts():
-            # Filter out None values to match pandas behavior
+            # Leave out missing values, e.g. geo coordinates of segments without
             filtered_row = {k: v for k, v in row.items() if v is not None}
             consumer(filtered_row)
 

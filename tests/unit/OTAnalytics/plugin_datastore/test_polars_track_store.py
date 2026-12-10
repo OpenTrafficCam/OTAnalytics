@@ -25,6 +25,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     START_GEO_Y,
     START_X,
     IncompatibleGeoreferenceMetadataError,
+    TrackDataset,
     TrackSegmentDataset,
 )
 from OTAnalytics.domain.types import EventType
@@ -104,8 +105,8 @@ class TestPolarsDetection:
 class TestPolarsTrack:
     def test_properties(self) -> None:
         track = self.create_python_track()
-        pandas_track = self.create_polars_track(track)
-        assert_equal_track_properties(pandas_track, track)
+        polars_track = self.create_polars_track(track)
+        assert_equal_track_properties(polars_track, track)
 
     def create_python_track(self) -> Track:
         builder = TrackBuilder().add_track_id("1")
@@ -927,10 +928,13 @@ class TestPolarsTrackDatasetAddAllToEmpty:
         assert result is incoming
 
     def test_add_dataset_of_other_geometry_factory_rebuilds_it(
-        self,
-        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
-        car_track: Track,
+        self, car_track: Track
     ) -> None:
+        def track_geometry_factory(
+            dataset: TrackDataset, offset: RelativeOffsetCoordinate
+        ) -> PolarsTrackGeometryDataset:
+            return PolarsTrackGeometryDataset.from_track_dataset(dataset, offset)
+
         empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
         incoming = PolarsTrackDataset.from_list(
             [car_track], PolarsTrackGeometryDataset.from_track_dataset

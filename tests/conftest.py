@@ -12,7 +12,7 @@ from OTAnalytics.application.analysis.road_user_assignment import (
 from OTAnalytics.application.resources.resource_manager import ResourceManager
 from OTAnalytics.domain.event import Event
 from OTAnalytics.domain.flow import Flow, FlowId
-from OTAnalytics.domain.geometry import Coordinate
+from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
 from OTAnalytics.domain.otc_classes import OtcClasses
 from OTAnalytics.domain.section import LineSection, Section, SectionId
 from OTAnalytics.domain.track import Track
@@ -20,22 +20,22 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TRACK_GEOMETRY_FACTORY,
     TrackIdSet,
 )
+from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsByMaxConfidence
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
 )
-from OTAnalytics.plugin_datastore.track_store import PandasByMaxConfidence
 from OTAnalytics.plugin_parser.otconfig_parser import OtConfigFormatFixer
 from OTAnalytics.plugin_parser.otvision_parser import (
     DEFAULT_TRACK_LENGTH_LIMIT,
     OtFlowParser,
     OttrkParser,
 )
-from OTAnalytics.plugin_parser.pandas_parser import PandasDetectionParser
+from OTAnalytics.plugin_parser.polars_parser import PolarsDetectionParser
 from tests.utils.builders.event_builder import EventBuilder
 from tests.utils.builders.track_builder import TrackBuilder, create_track
 from tests.utils.builders.track_segment_builder import (
-    PANDAS,
     PYTHON,
     TrackSegmentDatasetBuilder,
     TrackSegmentDatasetBuilderProvider,
@@ -109,10 +109,10 @@ def do_nothing_fixer() -> Mock:
 
 @pytest.fixture(scope="module")
 def tracks(ottrk_path: Path) -> list[Track]:
-    calculator = PandasByMaxConfidence()
-    detection_parser = PandasDetectionParser(
+    calculator = PolarsByMaxConfidence()
+    detection_parser = PolarsDetectionParser(
         calculator,
-        ShapelyTrackGeometryDataset.from_track_dataset,
+        PolarsTrackGeometryDataset.from_track_dataset,
         track_length_limit=DEFAULT_TRACK_LENGTH_LIMIT,
     )
     return OttrkParser(detection_parser).parse(ottrk_path).tracks.as_list()
@@ -282,7 +282,7 @@ def all_tracks(
 
 @pytest.fixture
 def track_geometry_factory() -> TRACK_GEOMETRY_FACTORY:
-    return ShapelyTrackGeometryDataset.from_track_dataset
+    return PolarsTrackGeometryDataset.from_track_dataset
 
 
 @pytest.fixture
@@ -337,7 +337,11 @@ def cutting_section_test_case() -> tuple[
 
     _id = "#cut_1"
     cutting_section = LineSection(
-        SectionId(_id), _id, {}, {}, [Coordinate(2.5, 0), Coordinate(2.5, 3)]
+        SectionId(_id),
+        _id,
+        {EventType.SECTION_ENTER: RelativeOffsetCoordinate(0, 0)},
+        {},
+        [Coordinate(2.5, 0), Coordinate(2.5, 3)],
     )
 
     expected_original_track_ids = PythonTrackIdSet({first_track.id, second_track.id})
@@ -366,13 +370,6 @@ def python_track_segment_dataset_builder(
     track_segment_dataset_builder_provider: TrackSegmentDatasetBuilderProvider,
 ) -> TrackSegmentDatasetBuilder:
     return track_segment_dataset_builder_provider.provide(PYTHON)
-
-
-@pytest.fixture
-def pandas_track_segment_dataset_builder(
-    track_segment_dataset_builder_provider: TrackSegmentDatasetBuilderProvider,
-) -> TrackSegmentDatasetBuilder:
-    return track_segment_dataset_builder_provider.provide(PANDAS)
 
 
 @pytest.fixture

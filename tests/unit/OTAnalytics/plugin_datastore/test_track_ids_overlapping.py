@@ -20,10 +20,6 @@ from OTAnalytics.plugin_datastore.python_track_store import (
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
 )
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
-)
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
 
 DatasetFactory = Callable[[list[Track]], TrackDataset]
 TrackIdSetFactory = Callable[[set[TrackId]], TrackIdSet]
@@ -54,13 +50,7 @@ DATASETS: dict[str, tuple[DatasetFactory, TrackIdSetFactory]] = {
     ),
     "python": (
         lambda tracks: PythonTrackDataset.from_list(
-            tracks, ShapelyTrackGeometryDataset.from_track_dataset
-        ),
-        lambda ids: PythonTrackIdSet(ids),
-    ),
-    "pandas": (
-        lambda tracks: PandasTrackDataset.from_list(
-            tracks, ShapelyTrackGeometryDataset.from_track_dataset
+            tracks, PolarsTrackGeometryDataset.from_track_dataset
         ),
         lambda ids: PythonTrackIdSet(ids),
     ),

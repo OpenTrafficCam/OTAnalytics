@@ -241,7 +241,7 @@ def create_track_segments(df: pl.DataFrame) -> pl.DataFrame:
 
     geo_select = [END_GEO_X, END_GEO_Y, START_GEO_X, START_GEO_Y] if has_geo else []
 
-    # Select only the required columns in the exact order that pandas produces
+    # Select only the required columns in a fixed order
     segments = segments.select(
         [
             ROW_ID,

@@ -39,8 +39,8 @@ from OTAnalytics.plugin_datastore.python_track_store import (
     PythonTrackDataset,
     PythonTrackIdSet,
 )
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
 )
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     CachedPolarsTrackProvider,
@@ -98,7 +98,7 @@ class TestPolarsTrackProvider:
         track_repository = Mock(spec=TrackRepository)
         track_repository.get_all.return_value = PythonTrackDataset.from_list(
             [],
-            ShapelyTrackGeometryDataset.from_track_dataset,
+            PolarsTrackGeometryDataset.from_track_dataset,
         )
         filter_builder = Mock(FilterBuilder)
 

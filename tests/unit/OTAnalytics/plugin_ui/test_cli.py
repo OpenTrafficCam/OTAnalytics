@@ -139,9 +139,6 @@ from OTAnalytics.plugin_datastore.python_track_store import ByMaxConfidence
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
 )
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
-)
 from OTAnalytics.plugin_intersect.simple.cut_tracks_with_sections import (
     SimpleCutTracksIntersectingSection,
 )
@@ -547,7 +544,7 @@ class TestOTAnalyticsCli:
                 PythonDetectionParser(
                     ByMaxConfidence(),
                     track_repository,
-                    ShapelyTrackGeometryDataset.from_track_dataset,
+                    PolarsTrackGeometryDataset.from_track_dataset,
                     DEFAULT_TRACK_LENGTH_LIMIT,
                 ),
             ),
@@ -735,7 +732,7 @@ class TestOTAnalyticsCli:
                 PythonDetectionParser(
                     ByMaxConfidence(),
                     tracks_metadata._track_repository,
-                    ShapelyTrackGeometryDataset.from_track_dataset,
+                    PolarsTrackGeometryDataset.from_track_dataset,
                     DEFAULT_TRACK_LENGTH_LIMIT,
                 ),
             ),

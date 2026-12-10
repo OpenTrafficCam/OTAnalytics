@@ -56,9 +56,6 @@ from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
 )
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
-)
 from OTAnalytics.plugin_intersect.simple.cut_tracks_with_sections import (
     SimpleCutTracksIntersectingSection,
 )
@@ -93,7 +90,7 @@ def _fill_track_repository(
 
 class UseCaseProvider:
     GEOMETRY_FACTORY: TRACK_GEOMETRY_FACTORY = (
-        ShapelyTrackGeometryDataset.from_track_dataset
+        PolarsTrackGeometryDataset.from_track_dataset
     )
 
     @property
