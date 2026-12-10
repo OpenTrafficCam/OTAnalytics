@@ -1,57 +1,69 @@
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Literal
+
+import polars as pl
 
 import OTAnalytics.plugin_parser.ottrk_dataformat as ottrk_format
 from OTAnalytics.application.logger import logger
 from OTAnalytics.application.parser.track_parser import TrackParseResult
+from OTAnalytics.domain import track
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
-from OTAnalytics.domain.track_dataset.track_dataset import TRACK_GEOMETRY_FACTORY
-from OTAnalytics.plugin_datastore.python_track_store import PythonTrackDataset
+from OTAnalytics.plugin_datastore.polars_track_store import (
+    PolarsByMaxConfidence,
+    PolarsTrackDataset,
+    drop_row_id,
+)
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
-)
-from OTAnalytics.plugin_datastore.track_store import (
-    PandasByMaxConfidence,
-    PandasTrackDataset,
 )
 from OTAnalytics.plugin_parser.json_parser import write_json
 from OTAnalytics.plugin_parser.otvision_parser import (
     DEFAULT_TRACK_LENGTH_LIMIT,
     OttrkParser,
 )
-from OTAnalytics.plugin_parser.pandas_parser import PandasDetectionParser
+from OTAnalytics.plugin_parser.polars_parser import PolarsDetectionParser
 
 METADATA_SUFFIX = "_metadata.json"
 FEATHER_FILETYPE = ".feather"
 KEY_DETECTION_METADATA = "detection_metadata"
 KEY_DETECTION_CLASSES = "detection_classes"
 KEY_VIDEO_METADATA = "video_metadata"
-
-
-def create_track_geometry_factory() -> TRACK_GEOMETRY_FACTORY:
-    """Create a track geometry factory for PandasTrackDataset."""
-    return PolarsTrackGeometryDataset.from_track_dataset
+"""Columns written last, in this order. Feather files written by former versions
+stored them as the index of a pandas DataFrame, which is written after all other
+columns."""
+TRAILING_COLUMNS = [track.TRACK_ID, track.OCCURRENCE]
+"""Compression of the feather file, the default of former versions writing it with
+pandas."""
+FEATHER_COMPRESSION: Literal["lz4"] = "lz4"
 
 
 def create_ottrk_parser() -> OttrkParser:
     """Create an OttrkParser with the required detection parser."""
-    track_classification_calculator = PandasByMaxConfidence()
-    track_geometry_factory = create_track_geometry_factory()
-
-    detection_parser = PandasDetectionParser(
-        calculator=track_classification_calculator,
-        track_geometry_factory=track_geometry_factory,
+    detection_parser = PolarsDetectionParser(
+        calculator=PolarsByMaxConfidence(),
+        track_geometry_factory=PolarsTrackGeometryDataset.from_track_dataset,
         track_length_limit=DEFAULT_TRACK_LENGTH_LIMIT,
     )
     return OttrkParser(detection_parser)
 
 
-def convert_to_pandas_dataset(
-    python_dataset: PythonTrackDataset, track_geometry_factory: TRACK_GEOMETRY_FACTORY
-) -> PandasTrackDataset:
-    """Convert PythonTrackDataset to PandasTrackDataset."""
-    tracks_list = python_dataset.as_list()
-    return PandasTrackDataset.from_list(tracks_list, track_geometry_factory)
+def to_feather_layout(data: pl.DataFrame) -> pl.DataFrame:
+    """Arrange the detections as in feather files of former versions.
+
+    The columns are sorted by name, followed by the track id and occurrence.
+
+    Args:
+        data (pl.DataFrame): detections of a PolarsTrackDataset.
+
+    Returns:
+        pl.DataFrame: the detections without row ids in the column order to write.
+    """
+    data = drop_row_id(data)
+    leading_columns = sorted(
+        column for column in data.columns if column not in TRAILING_COLUMNS
+    )
+    trailing_columns = [column for column in TRAILING_COLUMNS if column in data.columns]
+    return data.select(leading_columns + trailing_columns)
 
 
 def _serialize_georeference_metadata(metadata: GeoreferenceMetadata) -> Dict[str, Any]:
@@ -119,19 +131,14 @@ def convert_ottrk_to_feather(input_file: Path) -> None:
 
     logger().info(f"Parsed {len(parse_result.tracks)} tracks")
 
-    if isinstance(parse_result.tracks, PandasTrackDataset):
-        pandas_dataset = parse_result.tracks
-    else:
+    if not isinstance(parse_result.tracks, PolarsTrackDataset):
         raise TypeError(f"Unsupported track dataset type: {type(parse_result.tracks)}")
 
-    # Get the pandas DataFrame
-    df = pandas_dataset.get_data()
-    df = df[sorted(df.columns)]
-    logger().info(f"DataFrame shape: {df.shape}")
+    data = to_feather_layout(parse_result.tracks.get_data())
+    logger().info(f"DataFrame shape: {data.shape}")
 
-    # Save DataFrame to feather format
     logger().info(f"Saving DataFrame to: {feather_file}")
-    df.to_feather(feather_file)
+    data.write_ipc(feather_file, compression=FEATHER_COMPRESSION)
 
     # Create and save metadata
     metadata = create_metadata_dict(parse_result)

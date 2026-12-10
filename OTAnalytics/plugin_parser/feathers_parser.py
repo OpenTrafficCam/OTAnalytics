@@ -171,7 +171,7 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
     Parse feather files with accompanying metadata JSON files.
 
     The parser expects two files:
-    - A .feather file containing the track data as a pandas DataFrame
+    - A .feather file containing the track data
     - A _metadata.json file containing detection and video metadata
 
     For example, if the input file is "data.feather", the parser will also
@@ -189,7 +189,7 @@ class FeathersParser(TrackParser, GeoreferenceMetadataParsingMixin):
         Initialize the FeathersParser.
 
         Args: track_geometry_factory: Factory for creating track geometry datasets.
-            If None, uses PandasTrackGeometryDataset.from_track_dataset.
+            If None, uses PolarsTrackGeometryDataset.from_track_dataset.
             orthophoto_georeference: Tells where the project's Orthophoto lies.
             Needed to place Geo-only Track Files; by default there is none.
         """
