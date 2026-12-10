@@ -7,7 +7,7 @@ only. The benchmark data lies next to the checkout, like for the other run
 configurations using it.
 
 Usage, from the project directory:
-    python scripts/start_webui_with_benchmark_data.py [matplotlib|opencv]
+    python scripts/start_webui_with_benchmark_data.py [opencv|matplotlib]
 """
 
 import os
@@ -26,7 +26,7 @@ WEBUI_ARGUMENTS = ["--webui", "--show-svz", "--config", BENCHMARK_CONFIG]
 
 
 def main(arguments: list[str]) -> None:
-    backend = PlotBackend(arguments[0]) if arguments else PlotBackend.MATPLOTLIB
+    backend = PlotBackend(arguments[0]) if arguments else PlotBackend.OPENCV
     os.environ[ENV_PLOT_BACKEND] = backend.value
     sys.argv = [sys.argv[0], *WEBUI_ARGUMENTS]
     start_otanalytics()

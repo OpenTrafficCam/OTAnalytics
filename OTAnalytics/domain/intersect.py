@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
-from typing import Callable, Iterable, Sequence
+from collections.abc import Callable
+from typing import Iterable, Sequence
 
 from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import Coordinate, Line, Polygon

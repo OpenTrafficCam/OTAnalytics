@@ -1,5 +1,6 @@
 import contextlib
-from typing import Awaitable, Callable
+from collections.abc import Callable
+from typing import Awaitable
 
 from OTAnalytics.application.application import CancelAddSection
 from OTAnalytics.application.use_cases.section_repository import AddSection

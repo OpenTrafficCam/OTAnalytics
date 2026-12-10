@@ -1,17 +1,9 @@
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import (
-    Any,
-    Callable,
-    Generator,
-    Iterable,
-    Iterator,
-    Optional,
-    Sequence,
-    cast,
-)
+from typing import Any, Generator, Iterable, Iterator, Optional, Sequence, cast
 
 import numpy
 import polars as pl

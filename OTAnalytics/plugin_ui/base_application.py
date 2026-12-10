@@ -740,7 +740,7 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         Override this property in an application starter to choose another backend.
         The environment variable OTA_PLOT_BACKEND overrides the choice.
         """
-        return plot_backend_from_env(default=PlotBackend.MATPLOTLIB)
+        return plot_backend_from_env(default=PlotBackend.OPENCV)
 
     @cached_property
     def track_plotter_factory(self) -> TrackPlotterFactory:

@@ -1,9 +1,9 @@
 import bz2
 import os
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
 from unittest.mock import Mock
 
 import polars as pl

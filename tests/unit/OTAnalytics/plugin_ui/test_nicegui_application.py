@@ -12,6 +12,10 @@ from OTAnalytics.adapter_ui.local_file_providers import (
 )
 from OTAnalytics.application.run_configuration import RunConfiguration
 from OTAnalytics.application.upload_otconfig import NoOtconfigUpload
+from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend import (
+    ENV_PLOT_BACKEND,
+    PlotBackend,
+)
 from OTAnalytics.plugin_s3.config.env_vars import (
     ENV_DATA_TRANSFER_MODE,
     ENV_S3_ACCESS_KEY,
@@ -71,6 +75,38 @@ class TestOtAnalyticsNiceGuiApplicationStarter:
         target = OtAnalyticsNiceGuiApplicationStarter(Mock(spec=RunConfiguration))
 
         assert isinstance(target.progressbar_builder, NiceguiProgressbarBuilder)
+
+
+class TestPlotBackend:
+    def test_renders_with_opencv_by_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv(ENV_PLOT_BACKEND, raising=False)
+        target = create_target(create_given())
+
+        assert target.plot_backend == PlotBackend.OPENCV
+
+    def test_visualization_uses_the_configured_track_plotter_factory(self) -> None:
+        target = create_target(create_given())
+        track_plotter_factory = Mock()
+        target.__dict__["track_plotter_factory"] = track_plotter_factory
+        for dependency in (
+            "datastore",
+            "intersection_repository",
+            "track_view_state",
+            "videos_metadata",
+            "section_state",
+            "color_palette_provider",
+            "progressbar_builder",
+            "track_image_factory",
+            "track_id_set_factory",
+            "current_orthophoto_image",
+        ):
+            target.__dict__[dependency] = Mock()
+
+        builder = target.visualization_builder
+
+        assert builder._track_plotter_factory is track_plotter_factory
 
 
 class TestUserSourceLifecycle:

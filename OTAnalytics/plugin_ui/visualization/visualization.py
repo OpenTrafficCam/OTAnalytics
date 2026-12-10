@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import cached_property
-from typing import Callable, Optional, Sequence
+from typing import Optional, Sequence
 
 from polars import DataFrame
 
@@ -61,7 +62,6 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     FilterByVideo,
     FlowLayerPlotter,
     MatplotlibPlotterImplementation,
-    MatplotlibTrackPlotterFactory,
     PlotterPrototype,
     PolarsDataFrameProvider,
     PolarsTrackProvider,
@@ -193,7 +193,7 @@ class VisualizationBuilder:
         track_image_factory: TrackImageFactory,
         track_id_set_factory: TrackIdSetFactory,
         orthophoto_image: OrthophotoImageProvider,
-        track_plotter_factory: Optional[TrackPlotterFactory] = None,
+        track_plotter_factory: TrackPlotterFactory,
     ) -> None:
         self._datastore = datastore
         self._track_view_state = track_view_state
@@ -203,10 +203,7 @@ class VisualizationBuilder:
         self._track_image_factory = track_image_factory
         self._track_id_set_factory = track_id_set_factory
         self._orthophoto_image = orthophoto_image
-        self._track_plotter_factory: TrackPlotterFactory = (
-            track_plotter_factory
-            or MatplotlibTrackPlotterFactory(track_image_factory, track_view_state)
-        )
+        self._track_plotter_factory = track_plotter_factory
         self._track_repository = datastore._track_repository
         self._section_repository = datastore._section_repository
         self._flow_repository = datastore._flow_repository
