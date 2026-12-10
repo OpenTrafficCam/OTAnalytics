@@ -1,4 +1,5 @@
-from typing import Any, Callable, Iterable, Mapping, Self
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Self
 
 from nicegui import ui
 from nicegui.elements.button import Button
@@ -117,6 +118,7 @@ class FlowForm(
         self._update_now: ui.button | None = None
         self._outdated = False
         self._outdated_observers: list[Callable[[bool], None]] = []
+        self._count_observers: list[Callable[[Mapping[FlowId, int]], None]] = []
         self._introduce_to_viewmodel()
 
     def _introduce_to_viewmodel(self) -> None:
@@ -125,8 +127,8 @@ class FlowForm(
 
     def _select_flow(self, e: list[dict[str, Any]]) -> None:
         flow_ids = [event[COLUMN_ID] for event in e]
+        # The selection observer of the view model refreshes the canvas.
         self._viewmodel.set_selected_flow_ids(flow_ids)
-        self._viewmodel.refresh_items_on_canvas()
 
     async def _edit_flow(self, row: dict[str, Any]) -> None:
         if self._disabled:
@@ -242,6 +244,16 @@ class FlowForm(
         """Listen to whether the track assignment is out of date."""
         self._outdated_observers.append(observer)
 
+    def register_count_observer(
+        self, observer: Callable[[Mapping[FlowId, int]], None]
+    ) -> None:
+        """Listen to the number of tracks assigned to each flow.
+
+        Observers get the same counts as the table, each time the table shows
+        new ones.
+        """
+        self._count_observers.append(observer)
+
     def is_outdated(self) -> bool:
         return self._outdated
 
@@ -334,12 +346,10 @@ class FlowForm(
             self._set_outdated(False)
 
     def update_items(self) -> None:
-        self._flow_table.update(
-            map_to_ui(
-                self._viewmodel.get_all_flows(),
-                self._viewmodel.get_tracks_assigned_to_each_flow(),
-            )
-        )
+        counts = self._viewmodel.get_tracks_assigned_to_each_flow()
+        self._flow_table.update(map_to_ui(self._viewmodel.get_all_flows(), counts))
+        for observer in self._count_observers:
+            observer(counts)
         selected_flows = [flow.id for flow in self._flow_state.selected_flows.get()]
         self.update_selected_items(selected_flows)
 
