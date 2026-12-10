@@ -124,6 +124,57 @@ class Polygon(DataclassValidation):
             )
 
 
+def tracks_to_dataframe(tracks: Iterable[Track]) -> pl.DataFrame:
+    """Convert tracks into the detection columns needed to create segments.
+
+    Detections are sorted and numbered like in a PolarsTrackDataset.
+
+    Args:
+        tracks (Iterable[Track]): tracks to convert.
+
+    Returns:
+        pl.DataFrame: detections with row id, track id, track classification,
+            video name, frame, occurrence, bounding box, and the geo coordinates
+            if any detection has them. Empty, if there are no detections.
+    """
+    data = []
+    has_geo = False
+    for current in tracks:
+        track_id = current.id.id
+        classification = current.classification
+        for detection in current.detections:
+            geo_x = detection.geo_x
+            geo_y = detection.geo_y
+            has_geo = has_geo or (geo_x is not None and geo_y is not None)
+            data.append(
+                {
+                    TRACK_ID: track_id,
+                    TRACK_CLASSIFICATION: classification,
+                    VIDEO_NAME: detection.video_name,
+                    FRAME: detection.frame,
+                    OCCURRENCE: detection.occurrence,
+                    X: detection.x,
+                    Y: detection.y,
+                    W: detection.w,
+                    H: detection.h,
+                    track.GEO_X: geo_x,
+                    track.GEO_Y: geo_y,
+                }
+            )
+
+    if not data:
+        return pl.DataFrame()
+
+    result = (
+        pl.DataFrame(data, infer_schema_length=None)
+        .sort(by=[TRACK_ID, OCCURRENCE, VIDEO_NAME, FRAME])
+        .with_row_index(ROW_ID)
+    )
+    if has_geo:
+        return result
+    return result.drop(track.GEO_X, track.GEO_Y)
+
+
 def create_track_segments(df: pl.DataFrame) -> pl.DataFrame:
     """
     Create track segments from a DataFrame of track points.
@@ -896,21 +947,11 @@ class PolarsTrackGeometryDataset(TrackGeometryDataset):
         Raises:
             ValueError: If the dataset cannot be converted to polars format.
         """
-        # Try to get data from pandas dataset and convert to polars
         try:
-            if hasattr(dataset, "get_data"):
-                data = dataset.get_data()
-                # Convert pandas DataFrame to polars DataFrame
-                if isinstance(data, pl.DataFrame):
-                    polars_data = data
-                elif hasattr(data, "to_dict"):
-                    # It's a pandas DataFrame
-                    polars_data = pl.DataFrame(data.to_dict(orient="list"))
-                else:
-                    # Try direct conversion
-                    polars_data = pl.DataFrame(data)
-            else:
-                raise ValueError("Cannot extract data from the provided dataset")
+            data = getattr(dataset, "get_data", None)
+            polars_data = data() if callable(data) else None
+            if not isinstance(polars_data, pl.DataFrame):
+                polars_data = tracks_to_dataframe(dataset)
 
             segments = create_track_segments(polars_data)
             return PolarsTrackGeometryDataset(offset, segments)
@@ -931,7 +972,7 @@ class PolarsTrackGeometryDataset(TrackGeometryDataset):
             PolarsTrackGeometryDataset: the dataset with tracks added.
         """
         # Convert tracks to DataFrame format
-        track_data = self._convert_tracks_to_dataframe(tracks)
+        track_data = tracks_to_dataframe(tracks)
         if track_data.is_empty():
             return self
 
@@ -962,38 +1003,6 @@ class PolarsTrackGeometryDataset(TrackGeometryDataset):
             combined_segments = pl.DataFrame()
 
         return PolarsTrackGeometryDataset(self._offset, combined_segments)
-
-    def _convert_tracks_to_dataframe(self, tracks: Iterable[Track]) -> pl.DataFrame:
-        """Convert tracks to DataFrame format.
-
-        Args:
-            tracks (Iterable[Track]): tracks to convert.
-
-        Returns:
-            pl.DataFrame: tracks as dataframe with TRACK_ID, OCCURRENCE, X, Y, W, H.
-        """
-        if not tracks:
-            return pl.DataFrame()
-
-        data = []
-        for current in tracks:
-            track_id = current.id.id
-            for detection in current.detections:
-                data.append(
-                    {
-                        TRACK_ID: track_id,
-                        OCCURRENCE: detection.occurrence,
-                        X: detection.x,
-                        Y: detection.y,
-                        W: detection.w,
-                        H: detection.h,
-                    }
-                )
-
-        if not data:
-            return pl.DataFrame()
-
-        return pl.DataFrame(data)
 
     def remove(self, ids: Sequence[str]) -> "PolarsTrackGeometryDataset":
         """Remove track geometries with given ids from dataset.
