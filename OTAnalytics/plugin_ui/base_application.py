@@ -1123,8 +1123,7 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.all_filtered_track_ids,
         )
         tracks_as_dataframe_provider = TracksAsDataFrameProvider(
-            get_all_tracks=self.get_all_tracks,
-            track_geometry_factory=self.track_geometry_factory,
+            get_all_tracks=self.get_all_tracks
         )
         detection_rate_strategy = DetectionRateByPercentile(
             percentile_value=DETECTION_RATE_PERCENTILE_VALUE

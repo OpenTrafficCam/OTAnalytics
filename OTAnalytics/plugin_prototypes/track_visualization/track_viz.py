@@ -41,7 +41,6 @@ from OTAnalytics.domain.track_repository import (
 )
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 from OTAnalytics.plugin_datastore.polars_track_store import PolarsDataFrameProvider
-from OTAnalytics.plugin_datastore.track_store import PandasDataFrameProvider
 from OTAnalytics.plugin_filter.dataframe_filter import DataFrameFilterBuilder
 from OTAnalytics.plugin_prototypes.track_visualization.numpy_image import NumpyImage
 from OTAnalytics.plugin_prototypes.track_visualization.pil_image import PilImage
@@ -300,8 +299,6 @@ class PolarsTrackProvider(PolarsDataFrameProvider):
         tracks = self._track_repository.get_all()
         if isinstance(tracks, PolarsDataFrameProvider):
             return tracks.get_data()
-        if isinstance(tracks, PandasDataFrameProvider):
-            return pl.from_pandas(tracks.get_data().reset_index())
         track_list = tracks.as_list()
         if not track_list:
             return DataFrame()

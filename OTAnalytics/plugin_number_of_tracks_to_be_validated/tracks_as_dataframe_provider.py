@@ -1,22 +1,20 @@
 from collections.abc import Iterable
 
-import pandas
 import polars as pl
 from polars import DataFrame
 
 from OTAnalytics.application.use_cases.track_repository import GetAllTracks
 from OTAnalytics.domain import track
 from OTAnalytics.domain.track import TrackId
-from OTAnalytics.domain.track_dataset.track_dataset import (
-    TRACK_GEOMETRY_FACTORY,
-    TrackDataset,
-)
-from OTAnalytics.plugin_datastore.polars_track_store import PolarsDataFrameProvider
-from OTAnalytics.plugin_datastore.track_store import (
+from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
+from OTAnalytics.plugin_datastore.polars_track_store import (
     DEFAULT_CLASSIFICATOR,
-    PandasDataFrameProvider,
-    PandasTrackClassificationCalculator,
-    PandasTrackDataset,
+    PolarsDataFrameProvider,
+    PolarsTrackClassificationCalculator,
+    PolarsTrackDataset,
+)
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
 )
 
 
@@ -24,11 +22,9 @@ class TracksAsDataFrameProvider:
     def __init__(
         self,
         get_all_tracks: GetAllTracks,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
-        calculator: PandasTrackClassificationCalculator = DEFAULT_CLASSIFICATOR,
+        calculator: PolarsTrackClassificationCalculator = DEFAULT_CLASSIFICATOR,
     ) -> None:
         self._get_all_tracks = get_all_tracks
-        self._geometry_factory = track_geometry_factory
         self._calculator = calculator
 
     def provide(self, track_ids: Iterable[TrackId]) -> DataFrame | None:
@@ -53,8 +49,6 @@ class TracksAsDataFrameProvider:
 
         if isinstance(track_dataset, PolarsDataFrameProvider):
             return _filter_by_id(track_dataset.get_data(), _raw_ids(requested))
-        if isinstance(track_dataset, PandasDataFrameProvider):
-            return _from_pandas(track_dataset.get_data(), _raw_ids(requested))
         return self._convert_tracks(track_dataset, requested)
 
     def _convert_tracks(
@@ -71,12 +65,11 @@ class TracksAsDataFrameProvider:
         ]
         if not selected:
             return None
-        data = PandasTrackDataset.from_list(
+        return PolarsTrackDataset.from_list(
             tracks=selected,
-            track_geometry_factory=self._geometry_factory,
+            track_geometry_factory=PolarsTrackGeometryDataset.from_track_dataset,
             calculator=self._calculator,
         ).get_data()
-        return pl.from_pandas(data.reset_index())
 
 
 def _raw_ids(track_ids: list[TrackId]) -> list[str]:
@@ -86,8 +79,3 @@ def _raw_ids(track_ids: list[TrackId]) -> list[str]:
 def _filter_by_id(data: DataFrame, ids: list[str]) -> DataFrame:
     selected = pl.Series(ids, dtype=pl.String).implode()
     return data.filter(pl.col(track.TRACK_ID).is_in(selected))
-
-
-def _from_pandas(data: pandas.DataFrame, ids: list[str]) -> DataFrame:
-    selected = data.loc[data.index.get_level_values(track.TRACK_ID).isin(ids)]
-    return pl.from_pandas(selected.reset_index())

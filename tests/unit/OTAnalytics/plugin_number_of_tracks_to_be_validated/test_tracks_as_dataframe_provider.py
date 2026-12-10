@@ -5,15 +5,11 @@ from polars import DataFrame
 
 from OTAnalytics.domain import track
 from OTAnalytics.domain.track import Track, TrackId
-from OTAnalytics.domain.track_dataset.track_dataset import (
-    TRACK_GEOMETRY_FACTORY,
-    TrackDataset,
-)
+from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
 from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
 )
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.tracks_as_dataframe_provider import (  # noqa
     TracksAsDataFrameProvider,
 )
@@ -41,13 +37,6 @@ def given_empty_track_dataset() -> Mock:
 
 
 @pytest.fixture
-def given_pandas_track_dataset(
-    tracks: list[Track], track_geometry_factory: TRACK_GEOMETRY_FACTORY
-) -> PandasTrackDataset:
-    return PandasTrackDataset.from_list(tracks, track_geometry_factory)
-
-
-@pytest.fixture
 def given_polars_track_dataset(tracks: list[Track]) -> PolarsTrackDataset:
     return PolarsTrackDataset.from_list(
         tracks, PolarsTrackGeometryDataset.from_track_dataset
@@ -67,11 +56,9 @@ def given_other_track_dataset(tracks: list[Track]) -> Mock:
 def create_target(
     dataset: TrackDataset,
     tracks: list[Track],
-    track_geometry_factory: TRACK_GEOMETRY_FACTORY,
 ) -> TracksAsDataFrameProvider:
     return TracksAsDataFrameProvider(
-        get_all_tracks=given_get_all_tracks(dataset, tracks),
-        track_geometry_factory=track_geometry_factory,
+        get_all_tracks=given_get_all_tracks(dataset, tracks)
     )
 
 
@@ -91,45 +78,23 @@ class TestTracksAsDataFrameProvider:
         self,
         given_empty_track_dataset: Mock,
         track_perfect: Track,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
         """
         #Requirement https://openproject.platomo.de/projects/001-opentrafficcam-live/work_packages/6491/activity #noqa
         """  # noqa
-        target = create_target(given_empty_track_dataset, [], track_geometry_factory)
+        target = create_target(given_empty_track_dataset, [])
 
         actual = target.provide([track_perfect.id])
 
         assert actual is None
-
-    def test_provide_given_pandas_track_dataset(
-        self,
-        given_pandas_track_dataset: PandasTrackDataset,
-        tracks: list[Track],
-        track_perfect: Track,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
-    ) -> None:
-        """
-        #Requirement https://openproject.platomo.de/projects/001-opentrafficcam-live/work_packages/6491/activity #noqa
-        """  # noqa
-        target = create_target(
-            given_pandas_track_dataset, tracks, track_geometry_factory
-        )
-
-        actual = target.provide([track_perfect.id])
-
-        assert_detections_of(actual, track_perfect)
 
     def test_provide_given_polars_track_dataset(
         self,
         given_polars_track_dataset: PolarsTrackDataset,
         tracks: list[Track],
         track_perfect: Track,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
-        target = create_target(
-            given_polars_track_dataset, tracks, track_geometry_factory
-        )
+        target = create_target(given_polars_track_dataset, tracks)
 
         actual = target.provide([track_perfect.id])
 
@@ -140,14 +105,11 @@ class TestTracksAsDataFrameProvider:
         given_other_track_dataset: Mock,
         tracks: list[Track],
         track_perfect: Track,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
         """
         #Requirement https://openproject.platomo.de/projects/001-opentrafficcam-live/work_packages/6491/activity #noqa
         """  # noqa
-        target = create_target(
-            given_other_track_dataset, tracks, track_geometry_factory
-        )
+        target = create_target(given_other_track_dataset, tracks)
 
         actual = target.provide([track_perfect.id])
 
@@ -157,11 +119,10 @@ class TestTracksAsDataFrameProvider:
         self,
         given_other_track_dataset: Mock,
         track_perfect: Track,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
         get_all_tracks = given_get_all_tracks(given_other_track_dataset, [])
         get_all_tracks.as_list.side_effect = AssertionError("converted all tracks")
-        target = TracksAsDataFrameProvider(get_all_tracks, track_geometry_factory)
+        target = TracksAsDataFrameProvider(get_all_tracks)
 
         actual = target.provide([track_perfect.id, TrackId("not-existing")])
 
@@ -171,11 +132,8 @@ class TestTracksAsDataFrameProvider:
         self,
         given_other_track_dataset: Mock,
         tracks: list[Track],
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
     ) -> None:
-        target = create_target(
-            given_other_track_dataset, tracks, track_geometry_factory
-        )
+        target = create_target(given_other_track_dataset, tracks)
 
         actual = target.provide([TrackId("not-existing")])
 
@@ -184,7 +142,6 @@ class TestTracksAsDataFrameProvider:
     @pytest.mark.parametrize(
         "dataset_fixture",
         [
-            "given_pandas_track_dataset",
             "given_polars_track_dataset",
             "given_other_track_dataset",
         ],
@@ -193,12 +150,11 @@ class TestTracksAsDataFrameProvider:
         self,
         dataset_fixture: str,
         tracks: list[Track],
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
         request: pytest.FixtureRequest,
     ) -> None:
         dataset = request.getfixturevalue(dataset_fixture)
         get_all_tracks = given_get_all_tracks(dataset, tracks)
-        target = TracksAsDataFrameProvider(get_all_tracks, track_geometry_factory)
+        target = TracksAsDataFrameProvider(get_all_tracks)
 
         actual = target.provide([])
 

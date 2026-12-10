@@ -668,7 +668,7 @@ class TestOTAnalyticsCli:
                 AllTrackIdsProvider(track_repository),
                 TrackIdsInsideCuttingSections(get_all_tracks, get_cutting_sections),
                 SvzNumberOfTracksToBeValidated(
-                    TracksAsDataFrameProvider(get_all_tracks, track_geometry_factory),
+                    TracksAsDataFrameProvider(get_all_tracks),
                     tracks_assigned_to_all_flows,
                     DetectionRateByPercentile(DETECTION_RATE_PERCENTILE_VALUE),
                     MetricRatesBuilder(SVZ_CLASSIFICATION),
