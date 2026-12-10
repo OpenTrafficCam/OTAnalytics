@@ -7,12 +7,20 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from OTAnalytics.domain import event, track
-from OTAnalytics.domain.event import Event, EventDataset, EventRepository
+from OTAnalytics.domain.event import (
+    Event,
+    EventDataset,
+    EventRepository,
+    EventRepositoryEvent,
+)
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
 from OTAnalytics.domain.progress import NoProgressbarBuilder
 from OTAnalytics.domain.section import SectionId
 from OTAnalytics.domain.types import EventType
-from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDataset
+from OTAnalytics.plugin_datastore.polars_event_store import (
+    PolarsEventDataset,
+    PolarsEventDatasetFactory,
+)
 from OTAnalytics.plugin_prototypes.event_visualization import PolarsEventProvider
 from tests.utils.event_dataset import FakeEventDataset
 
@@ -179,6 +187,16 @@ class NotIterablePolarsEventDataset(PolarsEventDataset):
         raise AssertionError("events must not be converted into Event objects")
 
 
+class CountingPolarsEventDataset(PolarsEventDataset):
+    def __init__(self, events: pl.DataFrame) -> None:
+        super().__init__(events)
+        self.get_data_calls = 0
+
+    def get_data(self) -> pl.DataFrame:
+        self.get_data_calls += 1
+        return super().get_data()
+
+
 def create_provider(dataset: EventDataset) -> PolarsEventProvider:
     event_repository = Mock(spec=EventRepository)
     event_repository.get_all.return_value = dataset
@@ -233,3 +251,69 @@ class TestPolarsEventProviderWithPolarsEventDataset:
         result = provider.get_data()
 
         assert_frame_equal(result, expected_section_enter_events())
+
+
+class TestPolarsEventProviderCache:
+    def test_get_data_is_cached(self) -> None:
+        dataset = CountingPolarsEventDataset(
+            PolarsEventDataset.from_events(create_events()).get_data()
+        )
+        provider = create_provider(dataset)
+
+        first = provider.get_data()
+        second = provider.get_data()
+
+        assert second is first
+        assert dataset.get_data_calls == 1
+
+    def test_get_data_is_recomputed_after_repository_change(self) -> None:
+        event_repository = Mock(spec=EventRepository)
+        event_repository.get_all.return_value = PolarsEventDataset.from_events(
+            create_events()
+        )
+        provider = PolarsEventProvider(event_repository, Mock(), NoProgressbarBuilder())
+        event_repository.register_observer.assert_called_once_with(
+            provider.notify_events
+        )
+        first = provider.get_data()
+
+        provider.notify_events(
+            EventRepositoryEvent(PolarsEventDataset(), PolarsEventDataset())
+        )
+        second = provider.get_data()
+
+        assert second is not first
+        assert_frame_equal(second, first)
+
+    def test_get_data_is_recomputed_if_repository_holds_other_dataset(self) -> None:
+        events = create_events()
+        event_repository = Mock(spec=EventRepository)
+        event_repository.get_all.return_value = PolarsEventDataset.from_events(events)
+        provider = PolarsEventProvider(event_repository, Mock(), NoProgressbarBuilder())
+        provider.get_data()
+
+        event_repository.get_all.return_value = PolarsEventDataset.from_events(
+            events[2:3]
+        )
+        result = provider.get_data()
+
+        assert_frame_equal(result, expected_section_enter_events().tail(1))
+
+    def test_cache_invalidated_through_event_repository(self) -> None:
+        event_repository = EventRepository(PolarsEventDatasetFactory())
+        provider = PolarsEventProvider(event_repository, Mock(), NoProgressbarBuilder())
+        assert provider.get_data().is_empty()
+
+        with event_repository.notify_once():
+            event_repository.add_all(PolarsEventDataset.from_events(create_events()))
+            assert_frame_equal(provider.get_data(), expected_section_enter_events())
+
+        assert_frame_equal(provider.get_data(), expected_section_enter_events())
+
+        event_repository.clear()
+
+        assert provider.get_data().is_empty()
+
+
+def create_events() -> list[Event]:
+    return create_representative_events(with_geo=False)

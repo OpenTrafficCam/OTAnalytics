@@ -4,7 +4,12 @@ import polars as pl
 from polars import DataFrame
 
 from OTAnalytics.domain import event, track
-from OTAnalytics.domain.event import Event, EventRepository
+from OTAnalytics.domain.event import (
+    Event,
+    EventDataset,
+    EventRepository,
+    EventRepositoryEvent,
+)
 from OTAnalytics.domain.progress import ProgressbarBuilder
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_event_store import (
@@ -41,7 +46,13 @@ IS_SECTION_ENTER = pl.col(event.EVENT_TYPE) == EventType.SECTION_ENTER.value
 
 
 class PolarsEventProvider(PolarsDataFrameProvider):
-    """Provides the section enter events as polars DataFrame with track columns."""
+    """Provides the section enter events as polars DataFrame with track columns.
+
+    The DataFrame is cached until the event repository notifies about a change.
+    Since the repository may defer its notifications (see
+    EventRepository.notify_once), the cache is also rebuilt if the repository holds
+    another dataset than the one the cache was built from.
+    """
 
     def __init__(
         self,
@@ -52,9 +63,23 @@ class PolarsEventProvider(PolarsDataFrameProvider):
         self._event_repository = event_repository
         self._filter_builder = filter_builder
         self._progressbar = progressbar
+        self._cached_events: EventDataset | None = None
+        self._cache: DataFrame | None = None
+        event_repository.register_observer(self.notify_events)
+
+    def notify_events(self, _: EventRepositoryEvent) -> None:
+        """Invalidate the cache on changes in the event repository."""
+        self._cached_events = None
+        self._cache = None
 
     def get_data(self) -> DataFrame:
         events = self._event_repository.get_all()
+        if self._cache is None or self._cached_events is not events:
+            self._cache = self._create_data(events)
+            self._cached_events = events
+        return self._cache
+
+    def _create_data(self, events: EventDataset) -> DataFrame:
         if not events:
             return DataFrame()
         if isinstance(events, PolarsEventDataset):
