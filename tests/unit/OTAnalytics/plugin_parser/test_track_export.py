@@ -58,7 +58,7 @@ class TestCsvTrackExport:
 
         actual = pandas.read_csv(
             actual_file,
-            dtype={track.TRACK_ID: object, track.ORIGINAL_TRACK_ID: object},
+            dtype={track.TRACK_ID: str, track.ORIGINAL_TRACK_ID: str},
             parse_dates=[track.OCCURRENCE],
         )
         expected = set_column_order(track_dataset.get_data().reset_index())
