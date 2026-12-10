@@ -143,6 +143,7 @@ from OTAnalytics.domain.orthophoto import Orthophoto, OrthophotoError
 from OTAnalytics.domain.section import (
     COORDINATES,
     ID,
+    NAME,
     Area,
     LineSection,
     Section,
@@ -1246,6 +1247,7 @@ class DummyViewModel(
                 is_area_section=self._is_area_section(
                     self._application.get_section_for(SectionId(section[ID]))
                 ),
+                text=section[NAME],
             )
 
     def _draw_arrow_for_selected_flows(self) -> None:
@@ -1264,6 +1266,7 @@ class DummyViewModel(
                         start_refpt_calculator=start_refpt_calculator,
                         end_refpt_calculator=end_refpt_calculator,
                         tags=[LINE_SECTION],
+                        flow_id=flow.id,
                     )
 
     def _get_section_refpt_calculator(
