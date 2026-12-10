@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
@@ -13,6 +14,7 @@ from OTAnalytics.domain.section import SectionId
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDataset
 from OTAnalytics.plugin_prototypes.event_visualization import PolarsEventProvider
+from tests.utils.event_dataset import FakeEventDataset
 
 ROAD_USER_TYPE = "car"
 HOSTNAME = "hostname"
@@ -172,6 +174,11 @@ def expected_section_enter_events() -> pl.DataFrame:
     )
 
 
+class NotIterablePolarsEventDataset(PolarsEventDataset):
+    def __iter__(self) -> Iterator[Event]:
+        raise AssertionError("events must not be converted into Event objects")
+
+
 def create_provider(dataset: EventDataset) -> PolarsEventProvider:
     event_repository = Mock(spec=EventRepository)
     event_repository.get_all.return_value = dataset
@@ -206,3 +213,23 @@ class TestPolarsEventProviderWithPolarsEventDataset:
         provider = create_provider(PolarsEventDataset())
 
         assert_frame_equal(provider.get_data(), pl.DataFrame())
+
+    def test_get_data_does_not_create_event_objects(self) -> None:
+        events = create_representative_events(with_geo=False)
+        dataset = NotIterablePolarsEventDataset(
+            PolarsEventDataset.from_events(events).get_data()
+        )
+        provider = create_provider(dataset)
+
+        result = provider.get_data()
+
+        assert_frame_equal(result, expected_section_enter_events())
+
+    @pytest.mark.parametrize("with_geo", [False, True])
+    def test_get_data_of_other_event_dataset(self, with_geo: bool) -> None:
+        dataset = FakeEventDataset(create_representative_events(with_geo))
+        provider = create_provider(dataset)
+
+        result = provider.get_data()
+
+        assert_frame_equal(result, expected_section_enter_events())

@@ -7,6 +7,11 @@ from OTAnalytics.domain import event, track
 from OTAnalytics.domain.event import Event, EventRepository
 from OTAnalytics.domain.progress import ProgressbarBuilder
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_event_store import (
+    EVENT_COORDINATE_X,
+    EVENT_COORDINATE_Y,
+    PolarsEventDataset,
+)
 from OTAnalytics.plugin_filter.dataframe_filter import DataFrameFilterBuilder
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     PolarsDataFrameProvider,
@@ -22,10 +27,21 @@ EVENT_COLUMNS = {
     track.X: track.X,
     track.Y: track.Y,
 }
+POLARS_EVENT_COLUMNS = {
+    **{
+        column: alias
+        for column, alias in EVENT_COLUMNS.items()
+        if column not in (track.X, track.Y)
+    },
+    EVENT_COORDINATE_X: track.X,
+    EVENT_COORDINATE_Y: track.Y,
+}
+SORT_COLUMNS = [track.TRACK_ID, track.OCCURRENCE]
+IS_SECTION_ENTER = pl.col(event.EVENT_TYPE) == EventType.SECTION_ENTER.value
 
 
 class PolarsEventProvider(PolarsDataFrameProvider):
-    """Provides events as polars DataFrame."""
+    """Provides the section enter events as polars DataFrame with track columns."""
 
     def __init__(
         self,
@@ -41,12 +57,35 @@ class PolarsEventProvider(PolarsDataFrameProvider):
         events = self._event_repository.get_all()
         if not events:
             return DataFrame()
+        if isinstance(events, PolarsEventDataset):
+            return self._select_section_enter_events(events.get_data())
+        return self._convert_events(events)
 
-        return self._convert_tracks(events)
+    @staticmethod
+    def _select_section_enter_events(events: DataFrame) -> DataFrame:
+        """Select the section enter events and project them onto track columns.
 
-    def _convert_tracks(self, events: Iterable[Event]) -> DataFrame:
+        Args:
+            events (DataFrame): events in the schema of PolarsEventDataset.
+
+        Returns:
+            DataFrame: section enter events sorted by track id and occurrence.
         """
-        Convert events into a dataframe.
+        return (
+            events.lazy()
+            .filter(IS_SECTION_ENTER)
+            .select(
+                pl.col(column).alias(alias)
+                for column, alias in POLARS_EVENT_COLUMNS.items()
+            )
+            .sort(SORT_COLUMNS, maintain_order=True)
+            .collect()
+        )
+
+    def _convert_events(self, events: Iterable[Event]) -> DataFrame:
+        """
+        Convert events of EventDataset implementations not backed by polars into a
+        dataframe.
 
         Args:
             events (Iterable[Event]): events to convert.
@@ -70,20 +109,8 @@ class PolarsEventProvider(PolarsDataFrameProvider):
                 infer_schema_length=None,
             )
             .rename(EVENT_COLUMNS)
-            .filter(pl.col(event.EVENT_TYPE) == EventType.SECTION_ENTER.value)
+            .filter(IS_SECTION_ENTER)
         )
-
-        return self._sort_tracks(data)
-
-    def _sort_tracks(self, data: DataFrame) -> DataFrame:
-        """Sort the given dataframe by track id and occurrence,
-
-        Args:
-            data (DataFrame): dataframe of events
-
-        Returns:
-            DataFrame: sorted dataframe by track id and frame
-        """
         if data.is_empty():
             return data
-        return data.sort([track.TRACK_ID, track.OCCURRENCE])
+        return data.sort(SORT_COLUMNS, maintain_order=True)
