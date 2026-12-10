@@ -1,7 +1,8 @@
 from abc import ABC, abstractmethod
-from typing import Callable, Iterable, Sequence
+from collections.abc import Callable
+from typing import Iterable, Sequence
 
-from OTAnalytics.domain.event import EventBuilder, EventDataset
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import Coordinate, Line, Polygon
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
@@ -139,14 +140,12 @@ class Intersector(ABC):
         self,
         track_dataset: TrackDataset,
         sections: Iterable[Section],
-        event_builder: EventBuilder,
     ) -> EventDataset:
         """Intersect tracks with sections and generate events if they intersect.
 
         Args:
             track_dataset (TrackDataset): the tracks to be intersected with.
             sections (Iterable[Section]): the sections to be intersected with.
-            event_builder (EventBuilder): builder to generate events
 
         Returns:
             list[Event]: the events if the track intersects with the sections.

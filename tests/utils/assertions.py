@@ -151,7 +151,7 @@ def _read_counts_csv(file: Path) -> pl.DataFrame:
 
 
 def _read_event_csv(file: Path) -> pl.DataFrame:
-    data = pl.read_csv(file)
+    data = pl.read_csv(file, infer_schema_length=None)
     return data.with_columns(
         pl.col(eventlist_exporter.INTERPOLATED_OCCURRENCE)
         .str.to_datetime(DATE_TIME_FORMAT)

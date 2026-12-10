@@ -213,7 +213,7 @@ from OTAnalytics.application.use_cases.video_repository import (
     ClearAllVideos,
     GetAllVideos,
 )
-from OTAnalytics.domain.event import EventRepository
+from OTAnalytics.domain.event import EventDatasetFactory, EventRepository
 from OTAnalytics.domain.filter import FilterElementSettingRestorer
 from OTAnalytics.domain.flow import FlowRepository
 from OTAnalytics.domain.progress import ProgressbarBuilder
@@ -226,6 +226,7 @@ from OTAnalytics.domain.video import VideoRepository
 from OTAnalytics.plugin_datastore.filter_polars_track_dataset import (
     FilterByClassPolarsTrackDataset,
 )
+from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
 from OTAnalytics.plugin_datastore.polars_track_store import (
     POLARS_TRACK_GEOMETRY_FACTORY,
@@ -296,8 +297,14 @@ from OTAnalytics.plugin_parser.track_statistics_export import (
     SimpleTrackStatisticsExporterFactory,
 )
 from OTAnalytics.plugin_progress.lazy_tqdm_progressbar import LazyTqdmBuilder
+from OTAnalytics.plugin_prototypes.track_visualization.backends.plot_backend import (
+    PlotBackend,
+    create_track_plotter_factory,
+    plot_backend_from_env,
+)
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     TrackImageFactory,
+    TrackPlotterFactory,
 )
 from OTAnalytics.plugin_track_export.csv.track_dataset_writer import (
     create_default_track_dataset_csv_writer,
@@ -727,6 +734,21 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         raise NotImplementedError
 
     @cached_property
+    def plot_backend(self) -> PlotBackend:
+        """Backend rendering the track layers.
+
+        Override this property in an application starter to choose another backend.
+        The environment variable OTA_PLOT_BACKEND overrides the choice.
+        """
+        return plot_backend_from_env(default=PlotBackend.OPENCV)
+
+    @cached_property
+    def track_plotter_factory(self) -> TrackPlotterFactory:
+        return create_track_plotter_factory(
+            self.plot_backend, self.track_image_factory, self.track_view_state
+        )
+
+    @cached_property
     def videos_metadata(self) -> VideosMetadata:
         return create_videos_metadata()
 
@@ -806,8 +828,12 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         return PythonIntersectionRepository()
 
     @cached_property
+    def event_dataset_factory(self) -> EventDatasetFactory:
+        return PolarsEventDatasetFactory()
+
+    @cached_property
     def event_repository(self) -> EventRepository:
-        return EventRepository()
+        return EventRepository(self.event_dataset_factory)
 
     def _create_event_list_parser(self) -> EventListParser:
         return OtEventListParser()
@@ -835,6 +861,7 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.track_image_factory,
             self.track_id_set_factory,
             self.current_orthophoto_image.get,
+            track_plotter_factory=self.track_plotter_factory,
         )
 
     @cached_property
@@ -881,9 +908,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
     def intersect(self) -> RunIntersect:
         return BatchedTracksRunIntersect(
             intersect_parallelizer=MultiprocessingIntersectParallelization(
-                self.run_config.num_processes
+                self.event_dataset_factory, self.run_config.num_processes
             ),
             get_tracks=self.get_all_tracks,
+            event_dataset_factory=self.event_dataset_factory,
         )
 
     @cached_property
@@ -929,7 +957,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.add_events,
         )
         return CreateEvents(
-            clear_events, create_intersection_events, create_scene_events
+            clear_events,
+            create_intersection_events,
+            create_scene_events,
+            notify_once=self.event_repository.notify_once,
         )
 
     @cached_property

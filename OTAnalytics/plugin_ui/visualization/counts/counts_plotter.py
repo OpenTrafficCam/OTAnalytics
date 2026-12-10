@@ -1,15 +1,15 @@
 import io
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 
-import pandas
+import polars as pl
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.pyplot import close, subplots
-from pandas import DataFrame, MultiIndex, to_datetime
 from PIL import Image as ImageModule
 
 from OTAnalytics.adapter_visualization.color_provider import ColorPaletteProvider
@@ -26,9 +26,7 @@ from OTAnalytics.application.analysis.traffic_counting_specification import (
 )
 from OTAnalytics.application.export_formats.export_mode import OVERWRITE
 from OTAnalytics.application.state import TracksMetadata
-from OTAnalytics.plugin_parser.export import count_dict_to_dataframe
-
-DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+from OTAnalytics.plugin_parser.export import DATE_TIME_FORMAT, count_dict_to_dataframe
 
 BAR_WIDTH_RATIO = 0.6
 DPI = 100
@@ -36,12 +34,12 @@ DPI = 100
 
 @dataclass(frozen=True)
 class FigureTrace:
-    data: DataFrame
+    data: pl.DataFrame
     label: str
     color: str
 
     def to_dict(self) -> dict[str, Any]:
-        data = self.data.to_dict("records")
+        data = self.data.to_dicts()
         return {
             "data": data,
             "label": self.label,
@@ -66,13 +64,14 @@ class FigureData:
     y: str
 
     def to_dict(self) -> dict[str, Any]:
-        all_data = pandas.concat([trace.data for trace in self.traces]).loc[
-            :, ["flow", "start time", "classification", "count"]
-        ]
-        all_data.sort_values(["flow", "start time", "classification"], inplace=True)
+        all_data = (
+            pl.concat([trace.data for trace in self.traces])
+            .select(["flow", "start time", "classification", "count"])
+            .sort(["flow", "start time", "classification"], maintain_order=True)
+        )
         return {
             "name": self.name,
-            "data": all_data.to_dict("records"),
+            "data": all_data.to_dicts(),
         }
 
 
@@ -272,7 +271,7 @@ class MatplotlibCountBarPlotStyler(MatplotlibCountPlotStyler):
             minutes=int(round(self._time_interval * BAR_WIDTH_RATIO))
         )
 
-        bottom = list(data.traces[0].data[data.y].map(lambda _: 0))
+        bottom = [0] * data.traces[0].data.height
         for trace in sorted(
             data.traces,
             key=lambda x: x.data[data.y].sum(),
@@ -312,7 +311,7 @@ class MatplotlibCountPlotter(CountPlotter):
 
     def plot_count(self, count: Count, width: int, height: int) -> list[CountImage]:
         dataframe = self._prepare_dataframe(count)
-        if dataframe.empty:
+        if dataframe.is_empty():
             return []
 
         result = []
@@ -325,13 +324,13 @@ class MatplotlibCountPlotter(CountPlotter):
 
     def prepare_count(self, count: Count) -> list[FigureData]:
         dataframe = self._prepare_dataframe(count)
-        if dataframe.empty:
+        if dataframe.is_empty():
             return []
 
         return list(self._create_figure_data(dataframe))
 
     @abstractmethod
-    def _prepare_dataframe(self, count: Count) -> DataFrame:
+    def _prepare_dataframe(self, count: Count) -> pl.DataFrame:
         """
         Prepare a DataFrame from the count data for plotting.
 
@@ -339,19 +338,19 @@ class MatplotlibCountPlotter(CountPlotter):
             count (Count): The raw count data to be transformed.
 
         Returns:
-            DataFrame: A pandas DataFrame structured for plotting.
+            pl.DataFrame: A polars DataFrame structured for plotting.
         """
         pass
 
     @abstractmethod
-    def _create_figure_data(self, dataframe: DataFrame) -> Iterator[FigureData]:
+    def _create_figure_data(self, dataframe: pl.DataFrame) -> Iterator[FigureData]:
         """
         Create a list of figure plotters from the prepared DataFrame.
         These are lazy plotting functions that can be executed
         as soon as figure/axes have been created.
 
         Args:
-            dataframe (DataFrame): The prepared DataFrame containing the count data.
+            dataframe (pl.DataFrame): The prepared DataFrame containing the count data.
 
         Returns:
             Iterator[FigureData]: A list of plotters to add data to figures.
@@ -401,35 +400,35 @@ class FlowAndClassOverTimeCountPlotter(MatplotlibCountPlotter, ABC):
             export_mode=OVERWRITE,
         )
 
-    def _prepare_dataframe(self, count: Count) -> DataFrame:
+    def _prepare_dataframe(self, count: Count) -> pl.DataFrame:
         count_dict = count.to_dict()
         dataframe = count_dict_to_dataframe(count_dict)
 
-        if dataframe.empty:
+        if dataframe.is_empty():
             return dataframe
 
-        dataframe[LEVEL_START_TIME] = to_datetime(
-            dataframe[LEVEL_START_TIME], format=DATE_FORMAT
-        )
-        dataframe = dataframe.sort_values(LEVEL_START_TIME)
-
-        # Build full combination index (flow x start time x classification)
-        # Convert numpy arrays from .unique() to plain Python lists for type checking
-        all_flows = dataframe[LEVEL_FLOW].unique().tolist()
-        all_times = dataframe[LEVEL_START_TIME].unique().tolist()
-        all_classes = dataframe[LEVEL_CLASSIFICATION].unique().tolist()
-        multi_index = [LEVEL_FLOW, LEVEL_START_TIME, LEVEL_CLASSIFICATION]
-        full_index = MultiIndex.from_product(
-            [all_flows, all_times, all_classes],
-            names=multi_index,
+        dataframe = dataframe.sort(
+            pl.col(LEVEL_START_TIME).str.to_datetime(DATE_TIME_FORMAT),
+            maintain_order=True,
         )
 
-        # Set index and reindex full DataFrame
-        dataframe = dataframe.set_index(multi_index)
-        dataframe = dataframe.reindex(full_index, fill_value=0).reset_index()
-        dataframe[LEVEL_START_TIME] = dataframe[LEVEL_START_TIME].dt.strftime(
-            DATE_FORMAT
+        # Build full combination (flow x start time x classification)
+        keys = [LEVEL_FLOW, LEVEL_START_TIME, LEVEL_CLASSIFICATION]
+        all_flows = dataframe.select(pl.col(LEVEL_FLOW).unique(maintain_order=True))
+        all_times = dataframe.select(
+            pl.col(LEVEL_START_TIME).unique(maintain_order=True)
         )
+        all_classes = dataframe.select(
+            pl.col(LEVEL_CLASSIFICATION).unique(maintain_order=True)
+        )
+        full_combination = all_flows.join(all_times, how="cross").join(
+            all_classes, how="cross"
+        )
+
+        # Fill missing combinations with a count of zero
+        dataframe = full_combination.join(
+            dataframe, on=keys, how="left", maintain_order="left"
+        ).with_columns(pl.col("count").fill_null(0))
         return dataframe
 
 
@@ -448,18 +447,21 @@ class FlowByClassCountPlotter(FlowAndClassOverTimeCountPlotter):
         _styler: A MatplotlibCountPlotStyler instance used to style the plots.
     """
 
-    def _create_figure_data(self, dataframe: DataFrame) -> Iterator[FigureData]:
-        flows = list(dataframe[LEVEL_FLOW].unique())
+    def _create_figure_data(self, dataframe: pl.DataFrame) -> Iterator[FigureData]:
+        flows = dataframe[LEVEL_FLOW].unique(maintain_order=True).to_list()
         color_palette = self._color_provider.get()
 
         for flow in flows:
-            flow_df = dataframe[dataframe[LEVEL_FLOW] == flow]
+            flow_df = dataframe.filter(pl.col(LEVEL_FLOW) == flow)
 
             traces: list[FigureTrace] = []
 
-            for classification in flow_df[LEVEL_CLASSIFICATION].unique():
-                class_df = flow_df[flow_df[LEVEL_CLASSIFICATION] == classification]
-                class_df = class_df.sort_values(LEVEL_START_TIME)
+            for classification in flow_df[LEVEL_CLASSIFICATION].unique(
+                maintain_order=True
+            ):
+                class_df = flow_df.filter(
+                    pl.col(LEVEL_CLASSIFICATION) == classification
+                ).sort(LEVEL_START_TIME, maintain_order=True)
 
                 traces.append(
                     FigureTrace(
@@ -495,22 +497,25 @@ class ClassByFlowCountPlotter(FlowAndClassOverTimeCountPlotter):
         _styler: A MatplotlibCountPlotStyler instance used to style the plots.
     """
 
-    def _create_figure_data(self, dataframe: DataFrame) -> Iterator[FigureData]:
-        classifications = list(dataframe[LEVEL_CLASSIFICATION].unique())
-        flows: list[str] = list(dataframe[LEVEL_FLOW].unique())
+    def _create_figure_data(self, dataframe: pl.DataFrame) -> Iterator[FigureData]:
+        classifications = (
+            dataframe[LEVEL_CLASSIFICATION].unique(maintain_order=True).to_list()
+        )
+        flows: list[str] = dataframe[LEVEL_FLOW].unique(maintain_order=True).to_list()
 
         color_palette = self._color_provider.get()
         new_flows = frozenset([flow for flow in flows if flow not in color_palette])
         self._color_provider.update(new_flows)
 
         for cls in classifications:
-            class_df = dataframe[dataframe[LEVEL_CLASSIFICATION] == cls]
+            class_df = dataframe.filter(pl.col(LEVEL_CLASSIFICATION) == cls)
 
             traces: list[FigureTrace] = []
 
-            for flow in class_df[LEVEL_FLOW].unique():
-                flow_df = class_df[class_df[LEVEL_FLOW] == flow]
-                flow_df = flow_df.sort_values(LEVEL_START_TIME)
+            for flow in class_df[LEVEL_FLOW].unique(maintain_order=True):
+                flow_df = class_df.filter(pl.col(LEVEL_FLOW) == flow).sort(
+                    LEVEL_START_TIME, maintain_order=True
+                )
 
                 traces.append(
                     FigureTrace(

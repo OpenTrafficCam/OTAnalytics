@@ -4,15 +4,17 @@ Tests for the FeathersParser module.
 
 import json
 import tempfile
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
-import pandas as pd
 import polars
 import pytest
+from polars.testing import assert_frame_equal
 from pytest import approx
 
 import OTAnalytics.plugin_parser.ottrk_dataformat as ottrk_format
@@ -38,7 +40,8 @@ from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store imp
     PolarsTrackGeometryDataset,
 )
 from OTAnalytics.plugin_parser import ottrk_dataformat as ottrk
-from OTAnalytics.plugin_parser.feathers_parser import FeathersParser
+from OTAnalytics.plugin_parser.convert_ottrk_to_feathers import METADATA_SUFFIX
+from OTAnalytics.plugin_parser.feathers_parser import FeatherContent, FeathersParser
 
 GEOREF_METADATA = GeoreferenceMetadata(
     geo_min_x=449199.0,
@@ -93,9 +96,9 @@ def parser() -> FeathersParser:
 
 
 @pytest.fixture
-def sample_df() -> pd.DataFrame:
+def sample_df() -> polars.DataFrame:
     """Create sample DataFrame for testing."""
-    return pd.DataFrame(
+    return polars.DataFrame(
         {
             "track_id": ["1", "1", "2", "2"],
             "frame": [1, 2, 1, 2],
@@ -185,7 +188,7 @@ class TestFeathersParser:
         with tempfile.NamedTemporaryFile(suffix=".feather", delete=False) as temp_file:
             temp_path = Path(temp_file.name)
             # Save empty DataFrame to create valid feather file
-            pd.DataFrame().to_feather(temp_file.name)
+            polars.DataFrame().write_ipc(temp_file.name)
 
         try:
             with pytest.raises(FileNotFoundError) as exc_info:
@@ -207,7 +210,7 @@ class TestFeathersParser:
         mock_read_ipc: Mock,
         mock_parse_json: Mock,
         parser: FeathersParser,
-        sample_df: pd.DataFrame,
+        sample_df: polars.DataFrame,
         sample_metadata: dict[str, Any],
     ) -> None:
         """Test successful parsing of feather file and metadata."""
@@ -444,6 +447,338 @@ class TestFeathersParser:
 
         with pytest.raises(IncompatibleGeoreferenceMetadataError):
             target.parse_files(list(given.feather_files))
+
+
+class TestFeathersParserParseFiles:
+    def test_parse_files_builds_one_dataset_of_all_files(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        """Merging the DataFrames first avoids a dataset per file and merging them."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[2, 3, 1])
+        target = create_target()
+
+        with patch.object(
+            PolarsTrackDataset,
+            "from_dataframe",
+            wraps=PolarsTrackDataset.from_dataframe,
+        ) as from_dataframe:
+            parse_result = target.parse_files(list(given.feather_files))
+
+        assert from_dataframe.call_count == 1
+        assert len(parse_result.tracks) == 6
+
+    def test_parse_files_equals_merging_the_files_parsed_one_by_one(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[2, 3, 1])
+        target = create_target()
+        one_by_one = PolarsTrackDataset.merge_all(
+            [
+                cast(PolarsTrackDataset, target.parse(file).tracks)
+                for file in given.feather_files
+            ]
+        )
+
+        parse_result = target.parse_files(list(given.feather_files))
+
+        tracks = cast(PolarsTrackDataset, parse_result.tracks)
+        assert_frame_equal(
+            tracks.get_data(), one_by_one.get_data(), check_column_order=False
+        )
+        assert len(parse_result.detections_metadata) == 3
+        assert len(parse_result.videos_metadata) == 3
+
+    @pytest.mark.parametrize("tracks_per_file", [[2, 0], [0, 2], [0, 2, 0, 1]])
+    def test_parse_files_accepts_empty_files_among_files_with_tracks(
+        self, test_data_tmp_dir: Path, tracks_per_file: list[int]
+    ) -> None:
+        """An empty feather file is a quiet recording, not a broken batch."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file)
+        target = create_target()
+
+        parse_result = target.parse_files(list(given.feather_files))
+
+        assert len(parse_result.tracks) == sum(tracks_per_file)
+        assert len(parse_result.detections_metadata) == len(tracks_per_file)
+        assert len(parse_result.videos_metadata) == len(tracks_per_file)
+        assert len(parse_result.geo_only_per_file) == len(tracks_per_file)
+
+    def test_parse_files_of_empty_files_only_yields_an_empty_dataset(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[0, 0])
+        target = create_target()
+
+        parse_result = target.parse_files(list(given.feather_files))
+
+        assert isinstance(parse_result.tracks, PolarsTrackDataset)
+        assert parse_result.tracks.empty
+        assert len(parse_result.detections_metadata) == 2
+        assert len(parse_result.videos_metadata) == 2
+
+    def test_parse_files_reads_the_files_in_parallel(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        """Each read waits for the other one, which only works if both run at once."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[1, 1])
+        target = create_target()
+        both_reading = threading.Barrier(2, timeout=BARRIER_TIMEOUT_SECONDS)
+        read = FeathersParser._read
+
+        def read_together(parser: FeathersParser, file: Path) -> FeatherContent:
+            both_reading.wait()
+            return read(parser, file)
+
+        with patch.object(FeathersParser, "_read", autospec=True) as read_file:
+            read_file.side_effect = read_together
+            parse_result = target.parse_files(list(given.feather_files))
+
+        assert len(parse_result.tracks) == 2
+
+    def test_parse_files_keeps_the_metadata_in_file_order(
+        self, test_data_tmp_dir: Path
+    ) -> None:
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[1, 1, 1, 1])
+        target = create_target()
+
+        parse_result = target.parse_files(list(given.feather_files))
+
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(index) for index in range(4)
+        ]
+
+    def test_parse_files_converts_a_file_listed_twice_once(
+        self, tmp_path: Path
+    ) -> None:
+        """Workers reading the same uncached ottrk must not write one cache twice.
+
+        The conversion waits for a second one. It only comes if two workers
+        convert the same file at once.
+        """
+        given = setup_uncached_ottrk(tmp_path)
+        target = create_target()
+        both_converting = threading.Barrier(2, timeout=CONCURRENCY_PROBE_SECONDS)
+        conversions: list[Path] = []
+
+        def convert(ottrk_file: Path) -> None:
+            conversions.append(ottrk_file)
+            try:
+                both_converting.wait()
+            except threading.BrokenBarrierError:
+                pass
+            given.publish_cache()
+
+        with patch(
+            "OTAnalytics.plugin_parser.feathers_parser.convert_ottrk_to_feather",
+            side_effect=convert,
+        ):
+            parse_result = target.parse_files([given.ottrk_file, given.ottrk_file])
+
+        assert conversions == [given.ottrk_file]
+        assert len(parse_result.tracks) == 1
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            video_name(0),
+        ]
+
+    def test_parse_files_reads_feather_file_listed_before_its_ottrk_file(
+        self, tmp_path: Path
+    ) -> None:
+        """A feather file not converted yet is read once its ottrk file was.
+
+        The conversion pauses before writing anything. A worker reading the
+        feather file on its own would find no files, or only the feather file.
+        """
+        given = setup_uncached_ottrk(tmp_path)
+        feather_file, _ = given.cached_files
+        target = create_target()
+        conversions: list[Path] = []
+
+        def convert(ottrk_file: Path) -> None:
+            conversions.append(ottrk_file)
+            time.sleep(CONCURRENCY_PROBE_SECONDS)
+            given.publish_cache()
+
+        with patch(
+            "OTAnalytics.plugin_parser.feathers_parser.convert_ottrk_to_feather",
+            side_effect=convert,
+        ):
+            parse_result = target.parse_files([feather_file, given.ottrk_file])
+
+        assert conversions == [given.ottrk_file]
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            video_name(0),
+        ]
+
+    def test_parse_files_reads_each_cache_once(self, test_data_tmp_dir: Path) -> None:
+        """Files sharing a cache are read once, through the ottrk file if listed."""
+        given = setup_tracks_in_files(test_data_tmp_dir, tracks_per_file=[1, 1])
+        first, second = given.feather_files
+        first_ottrk = first.with_suffix(".ottrk")
+        target = create_target()
+        read = target._read
+        read_files: list[Path] = []
+
+        def record(file: Path) -> FeatherContent:
+            read_files.append(file)
+            return read(file)
+
+        with patch.object(target, "_read", side_effect=record):
+            parse_result = target.parse_files([first, second, first_ottrk, second])
+
+        assert sorted(read_files) == sorted([first_ottrk, second])
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            video_name(1),
+            video_name(0),
+            video_name(1),
+        ]
+
+    def test_parse_files_keeps_metadata_of_feather_files_sharing_data(
+        self, tmp_path: Path
+    ) -> None:
+        """A link to a feather file comes with its own metadata, which is kept."""
+        given = setup_tracks_in_files(tmp_path, tracks_per_file=[1])
+        feather_file = given.feather_files[0]
+        link = tmp_path / "alternate.feather"
+        link.symlink_to(feather_file)
+        metadata = json.loads(
+            (tmp_path / f"{feather_file.stem}{METADATA_SUFFIX}").read_text()
+        )
+        metadata["video_metadata"]["path"] = "alternate.mp4"
+        (tmp_path / f"alternate{METADATA_SUFFIX}").write_text(json.dumps(metadata))
+        target = create_target()
+
+        parse_result = target.parse_files([feather_file, link])
+
+        assert [video.path for video in parse_result.videos_metadata] == [
+            video_name(0),
+            "alternate.mp4",
+        ]
+
+    def test_parse_feather_file_waits_for_its_conversion(self, tmp_path: Path) -> None:
+        """A feather file being converted from its ottrk must not be read early.
+
+        The conversion pauses after writing the feather file, before its metadata.
+        Reading the feather file directly then has to wait for the conversion.
+        """
+        given = setup_uncached_ottrk(tmp_path)
+        feather_file, metadata_file = given.cached_files
+        target = create_target()
+        feather_written = threading.Event()
+        reader_waiting = threading.Event()
+
+        def convert(ottrk_file: Path) -> None:
+            feather_file.write_bytes((given.stash / feather_file.name).read_bytes())
+            feather_written.set()
+            reader_waiting.wait(timeout=CONCURRENCY_PROBE_SECONDS)
+            metadata_file.write_bytes((given.stash / metadata_file.name).read_bytes())
+
+        with patch(
+            "OTAnalytics.plugin_parser.feathers_parser.convert_ottrk_to_feather",
+            side_effect=convert,
+        ):
+            converting = threading.Thread(
+                target=target.parse_files, args=([given.ottrk_file],)
+            )
+            converting.start()
+            assert feather_written.wait(timeout=BARRIER_TIMEOUT_SECONDS)
+            try:
+                parse_result = target.parse(feather_file)
+            finally:
+                reader_waiting.set()
+                converting.join()
+
+        assert parse_result.video_metadata.path == video_name(0)
+
+
+BARRIER_TIMEOUT_SECONDS = 2
+CONCURRENCY_PROBE_SECONDS = 0.5
+
+
+@dataclass
+class GivenUncachedOttrk:
+    ottrk_file: Path
+    cached_files: tuple[Path, Path]
+    stash: Path
+
+    def publish_cache(self) -> None:
+        """Write the feather file and its metadata, as converting the ottrk does."""
+        for cached_file in self.cached_files:
+            cached_file.write_bytes((self.stash / cached_file.name).read_bytes())
+
+
+def setup_uncached_ottrk(tmp_dir: Path) -> GivenUncachedOttrk:
+    """An ottrk file whose feather cache is not written yet."""
+    stash = tmp_dir / "stash"
+    stash.mkdir()
+    given = setup_tracks_in_files(stash, tracks_per_file=[1])
+    feather_file = given.feather_files[0]
+    cached_files = (
+        tmp_dir / feather_file.name,
+        tmp_dir / f"{feather_file.stem}{METADATA_SUFFIX}",
+    )
+    return GivenUncachedOttrk(
+        ottrk_file=tmp_dir / f"{feather_file.stem}.ottrk",
+        cached_files=cached_files,
+        stash=stash,
+    )
+
+
+def video_name(index: int) -> str:
+    return f"video_{index}.mp4"
+
+
+@dataclass
+class GivenTracksInFiles:
+    feather_files: tuple[Path, ...]
+
+
+def setup_tracks_in_files(
+    test_data_tmp_dir: Path, tracks_per_file: list[int]
+) -> GivenTracksInFiles:
+    """Write feather files holding the given number of two detection tracks each.
+
+    A file without tracks has no columns at all, like the file of a quiet recording.
+    """
+    feather_paths: list[Path] = []
+    next_track_id = 0
+    for index, number_of_tracks in enumerate(tracks_per_file):
+        sidecar: dict[str, Any] = {
+            "detection_metadata": {"detection_classes": ["car", "truck"]},
+            "video_metadata": {
+                "path": video_name(index),
+                "recorded_start_date": GIVEN_RECORDED_START_DATE,
+                "recorded_fps": 30.0,
+                "number_of_frames": 900,
+            },
+        }
+        rows = []
+        for _ in range(number_of_tracks):
+            next_track_id += 1
+            for frame in (1, 2):
+                rows.append(
+                    {
+                        **SINGLE_ROW,
+                        track.TRACK_ID: str(next_track_id),
+                        track.ORIGINAL_TRACK_ID: str(next_track_id),
+                        track.CLASSIFICATION: "car" if next_track_id % 2 else "truck",
+                        track.TRACK_CLASSIFICATION: "car",
+                        track.FRAME: frame,
+                        track.X: 10.0 * next_track_id + frame,
+                        track.OCCURRENCE: datetime(2023, 1, 1, 10, 0, frame),
+                        # Written by the ottrk conversion, but no track column.
+                        ottrk.INPUT_FILE_PATH: f"tracks_{index}.ottrk",
+                    }
+                )
+        feather_path = test_data_tmp_dir / f"tracks_{index}.feather"
+        polars.DataFrame(rows).write_ipc(feather_path)
+        (test_data_tmp_dir / f"tracks_{index}_metadata.json").write_text(
+            json.dumps(sidecar)
+        )
+        feather_paths.append(feather_path)
+    return GivenTracksInFiles(feather_files=tuple(feather_paths))
 
 
 @dataclass

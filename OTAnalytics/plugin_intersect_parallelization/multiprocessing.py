@@ -1,9 +1,9 @@
+from collections.abc import Callable, Iterable, Sequence
 from multiprocessing import Pool
-from typing import Callable, Iterable, Sequence
 
 from OTAnalytics.application.config import DEFAULT_NUM_PROCESSES
 from OTAnalytics.application.logger import logger
-from OTAnalytics.domain.event import EventDataset, PythonEventDataset
+from OTAnalytics.domain.event import EventDataset, EventDatasetFactory
 from OTAnalytics.domain.intersect import IntersectParallelizationStrategy
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
@@ -13,7 +13,12 @@ class MultiprocessingIntersectParallelization(IntersectParallelizationStrategy):
     """Executes the intersection of tracks and sections in parallel if num_processes
     is greater than 1. Otherwise, executes sequentially"""
 
-    def __init__(self, num_processes: int = DEFAULT_NUM_PROCESSES):
+    def __init__(
+        self,
+        event_dataset_factory: EventDatasetFactory,
+        num_processes: int = DEFAULT_NUM_PROCESSES,
+    ):
+        self._event_dataset_factory = event_dataset_factory
         self._validate_num_processes(num_processes)
         self._num_processes = num_processes
 
@@ -48,7 +53,4 @@ class MultiprocessingIntersectParallelization(IntersectParallelizationStrategy):
     def _combine_event_datasets(
         self, event_datasets: Iterable[EventDataset]
     ) -> EventDataset:
-        combined = PythonEventDataset()
-        for dataset in event_datasets:
-            combined.extend(dataset)
-        return combined
+        return self._event_dataset_factory.merge(event_datasets)

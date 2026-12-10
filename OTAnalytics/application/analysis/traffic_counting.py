@@ -2,10 +2,11 @@ import re
 import unicodedata
 from abc import ABC, abstractmethod
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from typing import Iterable, Optional
 
 from PIL.Image import Image
 
@@ -28,7 +29,7 @@ from OTAnalytics.application.use_cases.assignment_repository import (
     GetRoadUserAssignments,
 )
 from OTAnalytics.application.use_cases.section_repository import GetSectionsById
-from OTAnalytics.domain.event import Event, EventDataset, PythonEventDataset
+from OTAnalytics.domain.event import Event
 from OTAnalytics.domain.flow import Flow, FlowRepository
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track_dataset.track_dataset import TrackIdSetFactory
@@ -639,9 +640,9 @@ class FilterBySectionEnterEvent(RoadUserAssignerDecorator):
     """Decorator to filters events by event type section-enter."""
 
     def assign(self, events: Iterable[Event], flows: list[Flow]) -> RoadUserAssignments:
-        section_enter_events = PythonEventDataset(
-            [event for event in events if event.event_type == EventType.SECTION_ENTER]
-        )
+        section_enter_events = [
+            event for event in events if event.event_type == EventType.SECTION_ENTER
+        ]
         return super().assign(section_enter_events, flows)
 
 
@@ -702,7 +703,7 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
 
     def __group_events_by_road_user(
         self, events: Iterable[Event]
-    ) -> dict[tuple[str, str], EventDataset]:
+    ) -> dict[tuple[str, str], list[Event]]:
         """
         Group events by road user.
 
@@ -710,10 +711,10 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
             events (Iterable[Event]): events of a road user
 
         Returns:
-            dict[tuple[RoadUserId, RoadUserType], EventDataset]: events grouped by user
+            dict[tuple[RoadUserId, RoadUserType], list[Event]]: events grouped by user
         """
-        events_by_road_user: dict[tuple[RoadUserId, RoadUserType], EventDataset] = (
-            defaultdict(PythonEventDataset)
+        events_by_road_user: dict[tuple[RoadUserId, RoadUserType], list[Event]] = (
+            defaultdict(list)
         )
         sorted_events = sorted(
             events, key=lambda _event: _event.interpolated_occurrence
@@ -728,7 +729,7 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
     def __assign_user_to_flow(
         self,
         flows: dict[tuple[SectionId, SectionId], list[Flow]],
-        events_by_road_user: dict[tuple[str, str], EventDataset],
+        events_by_road_user: dict[tuple[str, str], list[Event]],
     ) -> RoadUserAssignments:
         """
         Assign each user to flows based on the flow selection strategy.
@@ -736,7 +737,7 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
         Args:
             flows (dict[tuple[SectionId, SectionId], list[Flow]]): flows by start and
                 end section
-            events_by_road_user (dict[str, EventDataset]): events by road user
+            events_by_road_user (dict[str, list[Event]]): events by road user
 
         Returns:
             RoadUserAssignments: group of RoadUserAssignment objects
@@ -754,7 +755,7 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
     def __create_candidates(
         self,
         flows: dict[tuple[SectionId, SectionId], list[Flow]],
-        events: EventDataset,
+        events: list[Event],
     ) -> list[FlowCandidate]:
         """
         Create flow candidates to select one from in a later step.
@@ -762,7 +763,7 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
         Args:
             flows (dict[tuple[SectionId, SectionId], list[Flow]]): flows by start and
                 end section
-            events (EventDataset): events belonging to road user
+            events (list[Event]): events belonging to road user
 
         Returns:
             list[FlowCandidate]: the flow candidates pertaining to road user
@@ -770,14 +771,14 @@ class SimpleRoadUserAssigner(RoadUserAssigner):
         event_pairs = self.__create_event_pairs(events)
         return self.__create_candidate_flows(flows, event_pairs)
 
-    def __create_event_pairs(self, events: EventDataset) -> list[EventPair]:
+    def __create_event_pairs(self, events: list[Event]) -> list[EventPair]:
         """
         Create event pairs.
 
         Requires and assumes events to be sorted by occurrence.
 
         Args:
-            events(EventDataset): events to create the event pairs with
+            events(list[Event]): events to create the event pairs with
 
         Returns:
             list[EventPair]: event pairs

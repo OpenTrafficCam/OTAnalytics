@@ -145,7 +145,7 @@ class TrackRepository:
         Args:
             tracks (TrackDataset): tracks to be added.
         """
-        if len(tracks):
+        if not tracks.empty:
             self._dataset = self._dataset.add_all(tracks)
             self.observers.notify(TrackRepositoryEvent.create_added(tracks.track_ids))
 

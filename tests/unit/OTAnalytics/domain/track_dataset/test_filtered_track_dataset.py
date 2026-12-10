@@ -249,14 +249,6 @@ class TestFilteredTrackDataset:
             dataset.intersection_points(sections, offset)
             mock_other.intersection_points.assert_called_once_with(sections, offset)
 
-    def test_contained_by_section(self) -> None:
-        mocked_datasets = self.get_mocked_datasets([], [])
-        sections = Mock()
-        offset = Mock()
-        for dataset, mock_other in mocked_datasets:
-            dataset.contained_by_sections(sections, offset)
-            mock_other.contained_by_sections.assert_called_once_with(sections, offset)
-
     def test_filter_by_min_detection_length(
         self, car_track: Track, bicycle_track: Track
     ) -> None:
@@ -269,6 +261,14 @@ class TestFilteredTrackDataset:
             result_all_tracks = filtered_dataset.filter_by_min_detection_length(2)
             assert len(result_all_tracks) == 1
             assert_equal_track_properties(result_all_tracks.as_list()[0], car_track)
+
+    def test_scene_events(self) -> None:
+        mocked_datasets = self.get_mocked_datasets([], [])
+        for dataset, mock_other in mocked_datasets:
+            actual = dataset.scene_events()
+
+            mock_other.scene_events.assert_called_once_with()
+            assert actual == mock_other.scene_events.return_value
 
     @pytest.mark.parametrize(
         "include_classes,exclude_classes,expected_track_fixture_name",

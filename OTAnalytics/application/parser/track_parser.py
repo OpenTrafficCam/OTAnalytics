@@ -39,21 +39,43 @@ def combine_track_datasets(results: list[TrackParseResult]) -> TrackDataset:
 
 class TrackParser(ABC):
     def parse_files(self, files: list[Path]) -> TracksParseResult:
+        """Parse the given track files into one dataset.
+
+        Args:
+            files (list[Path]): track files to parse.
+
+        Returns:
+            TracksParseResult: the tracks of all files and the metadata per file,
+                in the order of the files.
+
+        Raises:
+            ValueError: if no files are given.
+        """
         if not files:
             raise ValueError("No files to parse")
-        results = [self.parse(file) for file in files]
-        tracks = self._combine_track_datasets(results)
-        detections_metadata = [result.detection_metadata for result in results]
-        videos_metadata = [result.video_metadata for result in results]
-        geo_only_per_file = [result.is_geo_only for result in results]
-        return TracksParseResult(
-            tracks, detections_metadata, videos_metadata, geo_only_per_file
-        )
+        return self._parse_files(files)
 
-    def _combine_track_datasets(
-        self, parse_results: list[TrackParseResult]
-    ) -> TrackDataset:
-        return combine_track_datasets(parse_results)
+    def _parse_files(self, files: list[Path]) -> TracksParseResult:
+        """Parse the given, non empty list of track files.
+
+        Parses each file on its own and combines the datasets afterwards. Parsers
+        that can merge the raw data of all files before building a dataset
+        override this to parse all files in one step.
+
+        Args:
+            files (list[Path]): track files to parse, at least one.
+
+        Returns:
+            TracksParseResult: the tracks of all files and the metadata per file,
+                in the order of the files.
+        """
+        results = [self.parse(file) for file in files]
+        return TracksParseResult(
+            combine_track_datasets(results),
+            [result.detection_metadata for result in results],
+            [result.video_metadata for result in results],
+            [result.is_geo_only for result in results],
+        )
 
     @abstractmethod
     def parse(self, file: Path) -> TrackParseResult:

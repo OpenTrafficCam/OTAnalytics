@@ -1,7 +1,7 @@
 from typing import Iterable
 
 from OTAnalytics.application.use_cases.cut_tracks_with_sections import CutTracksDto
-from OTAnalytics.domain.event import Event, EventRepository
+from OTAnalytics.domain.event import EventDataset, EventRepository
 from OTAnalytics.domain.section import (
     SectionId,
     SectionListObserver,
@@ -19,11 +19,12 @@ class AddEvents:
         self._event_repository = event_repository
 
     def __call__(
-        self, events: Iterable[Event], sections: list[SectionId] | None = None
+        self, events: EventDataset, sections: list[SectionId] | None = None
     ) -> None:
         if sections is None:
             sections = []
-        if events:
+        # Sections without any events were still intersected and must be recorded.
+        if not events.is_empty() or sections:
             self._event_repository.add_all(events, sections)
 
 
@@ -62,7 +63,7 @@ class GetAllEnterSectionEvents:
     def __init__(self, event_repository: EventRepository) -> None:
         self._event_repository = event_repository
 
-    def get(self) -> Iterable[Event]:
+    def get(self) -> EventDataset:
         return self._event_repository.get(event_types=[EventType.SECTION_ENTER])
 
 

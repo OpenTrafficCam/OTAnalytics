@@ -1,7 +1,10 @@
+import re
+from collections.abc import Callable
 from datetime import datetime
-from typing import Callable, Optional, Self, Sequence
+from typing import Optional, Self, Sequence
 
 from nicegui import ui
+from nicegui.element import Element
 
 from OTAnalytics.adapter_ui.abstract_frame_track_plotting import (
     AbstractFrameTrackPlotting,
@@ -16,6 +19,39 @@ MARKER_PROJECT_NAME = "marker-project-name"
 MARKER_START_DATE = "marker-start-date"
 MARKER_START_TIME = "marker-start-time"
 MARKER_VISUALIZATION_LAYERS_ALL = "marker-visualization-layers-all"
+MARKER_VISUALIZATION_LAYERS = "marker-visualization-layers"
+MARKER_PART_SEPARATOR = "--"
+_NON_WORD_CHARACTERS = re.compile(r"[\W_]+")
+
+
+def _marker_part(name: str) -> str:
+    """Encode a name as lower-case words joined by single hyphens.
+
+    The result never contains the marker part separator, so the parts of a marker
+    stay distinguishable.
+    """
+    return _NON_WORD_CHARACTERS.sub("-", name.lower()).strip("-")
+
+
+def layer_marker(group_name: str, layer_name: str) -> str:
+    """Test marker of the checkbox of a layer, unique across the layer groups.
+
+    The group and the layer name are encoded independently, so a layer 'track
+    points' in group 'Show' does not collide with layer 'points' in 'Show track'.
+    """
+    return MARKER_PART_SEPARATOR.join(
+        [
+            MARKER_VISUALIZATION_LAYERS,
+            _marker_part(group_name),
+            _marker_part(layer_name),
+        ]
+    )
+
+
+def _mark(element: Element, marker: str) -> None:
+    """Mark the element for NiceGUI's user tests and browser tests alike."""
+    element.mark(marker)
+    element.props(f"{TestIdAttributes.DATA_TESTID}={marker}")
 
 
 def group_label(layer_group: LayerGroup) -> str:
@@ -66,10 +102,10 @@ class LayersForm(AbstractFrameTrackPlotting):
         )
         self._checkboxes[layer] = checkbox
         if layer_group.name == "Show tracks" and layer.get_name() == ALL:
-            checkbox.mark(MARKER_VISUALIZATION_LAYERS_ALL)
-            checkbox.props(
-                f"{TestIdAttributes.DATA_TESTID}={MARKER_VISUALIZATION_LAYERS_ALL}"
-            )
+            marker = MARKER_VISUALIZATION_LAYERS_ALL
+        else:
+            marker = layer_marker(layer_group.name, layer.get_name())
+        _mark(checkbox, marker)
 
     def update(self, name: str, start_date: Optional[datetime]) -> None:
         pass

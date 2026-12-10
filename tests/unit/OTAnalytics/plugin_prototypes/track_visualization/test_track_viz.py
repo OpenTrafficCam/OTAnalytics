@@ -1,17 +1,20 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
+import polars as pl
 import pytest
 from matplotlib import colors as mcolors
-from pandas import DataFrame
+from polars import DataFrame
 
 from OTAnalytics.adapter_visualization.color_provider import (
     DEFAULT_COLOR_PALETTE,
     ColorPaletteProvider,
+    to_rgb,
 )
 from OTAnalytics.application.state import TrackViewState
 from OTAnalytics.domain import track
-from OTAnalytics.domain.event import Event
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.filter import Filter, FilterBuilder, FilterElement
 from OTAnalytics.domain.flow import Flow, FlowId, FlowRepository
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
@@ -39,21 +42,34 @@ from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
     ShapelyTrackGeometryDataset,
 )
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
-    CachedPandasTrackProvider,
+    COLOR,
+    DEFAULT_COLOR,
+    TRACK_END_SYMBOL,
+    TRACK_START_SYMBOL,
+    CachedPolarsTrackProvider,
     EventToFlowResolver,
     FilterByClassification,
+    FilterByFrame,
     FilterById,
     FilterByOccurrence,
+    FilterByVideo,
     MatplotlibPlotterImplementation,
     MatplotlibTrackPlotter,
-    PandasDataFrameProvider,
-    PandasTrackProvider,
+    MatplotlibTrackPlotterFactory,
     PilImageFactory,
     PlotterPrototype,
+    PolarsDataFrameProvider,
+    PolarsTrackProvider,
+    PolarsTracksOffsetProvider,
+    TrackBoundingBoxPlotter,
     TrackGeometryPlotter,
+    TrackImageFactory,
     TrackPlotter,
+    TrackPointPlotter,
     TrackStartEndPointPlotter,
+    create_line_segments,
 )
+from tests.utils.event_dataset import FakeSectionIdSet
 from tests.utils.state import observable
 
 
@@ -63,9 +79,8 @@ class TestEventToFlowResolver:
         flow_1 = Mock(spec=Flow)
         flow_1.id = FlowId("flow-1")
         flow_1.start = SectionId("section-1")
-        event_1 = Mock(spec=Event)
-        event_1.section_id = SectionId("section-1")
-        events = [event_1]
+        events = Mock(spec=EventDataset)
+        events.section_ids.return_value = FakeSectionIdSet([SectionId("section-1")])
         event_to_flow = EventToFlowResolver(flow_repository)
         flow_repository.flows_using_section.return_value = [flow_1]
 
@@ -91,7 +106,7 @@ class TestPlotterPrototype:
         assert image == plotted_tracks
 
 
-class TestPandasDataProvider:
+class TestMatplotlibTrackPlotter:
     def test_plot(self) -> None:
         width = 100
         height = 100
@@ -104,7 +119,7 @@ class TestPandasDataProvider:
         plotter_implementation.plot.assert_called_once()
 
 
-class TestPandasTrackProvider:
+class TestPolarsTrackProvider:
     def test_get_data_empty_track_repository(self) -> None:
         track_repository = Mock(spec=TrackRepository)
         track_repository.get_all.return_value = PythonTrackDataset.from_list(
@@ -113,16 +128,16 @@ class TestPandasTrackProvider:
         )
         filter_builder = Mock(FilterBuilder)
 
-        provider = PandasTrackProvider(
+        provider = PolarsTrackProvider(
             track_repository, filter_builder, NoProgressbarBuilder()
         )
         result = provider.get_data()
 
         track_repository.get_all.assert_called_once()
-        assert result.empty
+        assert result.is_empty()
 
 
-class TestCachedPandasTrackProvider:
+class TestCachedPolarsTrackProvider:
     @pytest.fixture
     def track_1(self) -> Track:
         """Create dummy track with id 1 and 5 detections."""
@@ -217,7 +232,7 @@ class TestCachedPandasTrackProvider:
 
     def set_up_provider(
         self, init_tracks: list[Track], query_tracks: list[Track]
-    ) -> CachedPandasTrackProvider:
+    ) -> CachedPolarsTrackProvider:
         """Create cached track provider with mocked datastore.
 
         Mocked datastore uses given query_tracks for track repository id queries.
@@ -227,11 +242,11 @@ class TestCachedPandasTrackProvider:
         track_repository.get_for.side_effect = query_tracks
 
         filter_builder = Mock(spec=FilterBuilder)
-        provider = CachedPandasTrackProvider(
+        provider = CachedPolarsTrackProvider(
             track_repository, filter_builder, NoProgressbarBuilder()
         )
 
-        assert provider._cache_df.empty
+        assert provider._cache_df.is_empty()
         result = provider._convert_tracks(init_tracks)
         assert result is provider._cache_df
         self.check_expected_ids(provider, init_tracks)
@@ -239,14 +254,16 @@ class TestCachedPandasTrackProvider:
         return provider
 
     def check_expected_ids(
-        self, provider: CachedPandasTrackProvider, expected_tracks: list[Track]
+        self, provider: CachedPolarsTrackProvider, expected_tracks: list[Track]
     ) -> None:
         """Check whether provider cache contains the expected tracks/detections."""
         if not expected_tracks:
-            assert provider._cache_df.empty
+            assert provider._cache_df.is_empty()
 
         else:
-            cached_ids = provider._cache_df.index.get_level_values(0).unique()
+            cached_ids = (
+                provider._cache_df.get_column(track.TRACK_ID).unique().to_list()
+            )
 
             expected_detections = sum(len(t.detections) for t in expected_tracks)
             assert expected_detections == len(provider._cache_df)
@@ -358,6 +375,37 @@ class TestColorPaletteProvider:
             actual = color_palette_provider.get()
             assert actual == expected
 
+    def test_update_fills_numeric_palette_for_all_classifications(self) -> None:
+        default_class = "Class 1"
+        new_class = "Class 2"
+        skyblue = "skyblue"
+        skyblue_rgb = (135, 206, 235)
+        orange = "#FF8000"
+        orange_rgb = (255, 128, 0)
+        with patch.object(
+            ColorPaletteProvider, "_generate_random_color", return_value=orange
+        ):
+            color_palette_provider = ColorPaletteProvider({default_class: skyblue})
+            color_palette_provider.update(frozenset({default_class, new_class}))
+
+        assert color_palette_provider.get_numeric() == {
+            default_class: skyblue_rgb,
+            new_class: orange_rgb,
+        }
+
+    @pytest.mark.parametrize(
+        "color,expected",
+        [
+            ("blue", (0, 0, 255)),
+            ("lime", (0, 255, 0)),
+            ("green", (0, 128, 0)),
+            ("#FF5733", (255, 87, 51)),
+            ("#000", (0, 0, 0)),
+        ],
+    )
+    def test_to_rgb(self, color: str, expected: tuple[int, int, int]) -> None:
+        assert to_rgb(color) == expected
+
     @pytest.mark.parametrize(
         "default_palette,expected_numeric",
         [
@@ -458,9 +506,7 @@ class TestTrackGeometryPlotter:
         [
             (DataFrame(), 0),
             (
-                DataFrame.from_dict(
-                    {"row_1": [0, 2, 3], "row_2": [4, 5, 6]}, orient="index"
-                ),
+                DataFrame({"column_1": [0, 2, 3], "column_2": [4, 5, 6]}),
                 1,
             ),
         ],
@@ -477,16 +523,14 @@ class TestTrackGeometryPlotter:
         data_frame: DataFrame,
         call_count: int,
     ) -> None:
-        data_provider = Mock(spec=PandasTrackProvider)
+        data_provider = Mock(spec=PolarsTrackProvider)
         color_palette_provider = Mock(spec=ColorPaletteProvider)
         axes = Mock()
 
         data_provider.get_data.return_value = data_frame
         color_palette_provider.get.return_value = {"Class 1": "green", "Class 2": "red"}
 
-        plotter = TrackGeometryPlotter(
-            data_provider, color_palette_provider, enable_legend=False
-        )
+        plotter = TrackGeometryPlotter(data_provider, color_palette_provider)
 
         plotter.plot(axes)
         assert mock_plot_dataframe.call_count == call_count
@@ -498,9 +542,7 @@ class TestStartEndPointPlotter:
         [
             (DataFrame(), 0),
             (
-                DataFrame.from_dict(
-                    {"row_1": [0, 2, 3], "row_2": [4, 5, 6]}, orient="index"
-                ),
+                DataFrame({"column_1": [0, 2, 3], "column_2": [4, 5, 6]}),
                 1,
             ),
         ],
@@ -517,16 +559,14 @@ class TestStartEndPointPlotter:
         data_frame: DataFrame,
         call_count: int,
     ) -> None:
-        data_provider = Mock(spec=PandasTrackProvider)
+        data_provider = Mock(spec=PolarsTrackProvider)
         data_provider.get_data.return_value = data_frame
         axes = Mock()
 
         color_palette_provider = Mock(spec=ColorPaletteProvider)
         color_palette_provider.get.return_value = {"Class 1": "green", "Class 2": "red"}
 
-        plotter = TrackStartEndPointPlotter(
-            data_provider, color_palette_provider, enable_legend=False
-        )
+        plotter = TrackStartEndPointPlotter(data_provider, color_palette_provider)
 
         plotter.plot(axes)
         assert mock_plot_dataframe.call_count == call_count
@@ -540,10 +580,9 @@ class TestDataFrameProviderFilter:
         d = {
             track.TRACK_ID: ["1", "2"],
             track.OCCURRENCE: [first_occurrence, second_occurrence],
-            "data": [Mock(), Mock()],
+            "data": [1, 2],
         }
-        df = DataFrame(data=d)
-        return df.set_index([track.TRACK_ID, track.OCCURRENCE])
+        return DataFrame(data=d)
 
     @pytest.fixture
     def filter_result(self) -> Mock:
@@ -551,7 +590,7 @@ class TestDataFrameProviderFilter:
 
     @pytest.fixture
     def data_provider(self, filter_input: DataFrame) -> Mock:
-        provider = Mock(spec=PandasDataFrameProvider)
+        provider = Mock(spec=PolarsDataFrameProvider)
         provider.get_data.return_value = filter_input
         return provider
 
@@ -586,16 +625,14 @@ class TestDataFrameProviderFilter:
 
         filter_by_id = FilterById(data_provider, id_filter)
         result = filter_by_id.get_data()
-        expected = filter_input.drop("2", level=track.TRACK_ID)
+        expected = filter_input.filter(pl.col(track.TRACK_ID) == "1")
 
         assert result.equals(expected)
         data_provider.get_data.assert_called_once()
         id_filter.get_ids.assert_called_once()
 
     def test_filter_by_id_with_no_index_set(self, data_provider: Mock) -> None:
-        data_provider.get_data.return_value = DataFrame.from_dict(
-            {1: {"classification": "car", "track_id": "1"}}, orient="index"
-        )
+        data_provider.get_data.return_value = DataFrame({"classification": ["car"]})
         id_filter = Mock()
         filter_by_id = FilterById(data_provider, id_filter)
         with pytest.raises(ValueError):
@@ -644,3 +681,238 @@ class TestDataFrameProviderFilter:
         observable_filter_element.get.assert_called_once()
         filter_element.build_filter.assert_called_once_with(filter_builder)
         filter_imp.apply.assert_called_once_with([filter_input])
+
+
+@dataclass(frozen=True)
+class TrackRows:
+    """Detections of a single track, one entry per detection."""
+
+    track_id: str
+    classification: str
+    x: list[float]
+    y: list[float]
+    width: float
+    height: float
+    frames: list[int]
+    videos: list[str]
+
+    def __len__(self) -> int:
+        return len(self.x)
+
+    def points(self) -> list[list[float]]:
+        return [[x, y] for x, y in zip(self.x, self.y)]
+
+    def segments(self) -> list[list[list[float]]]:
+        points = self.points()
+        return [[start, end] for start, end in zip(points, points[1:])]
+
+
+CAR = "car"
+BICYCLE = "bicycle"
+CAR_COLOR = "green"
+BICYCLE_COLOR = "red"
+VIDEO = "video"
+OTHER_VIDEO = "other"
+FIRST_FRAME = 1
+
+CAR_TRACK = TrackRows(
+    track_id="1",
+    classification=CAR,
+    x=[0.0, 1.0, 2.0],
+    y=[0.0, 1.0, 2.0],
+    width=2.0,
+    height=4.0,
+    frames=[FIRST_FRAME, 2, 3],
+    videos=[VIDEO, VIDEO, VIDEO],
+)
+BICYCLE_TRACK = TrackRows(
+    track_id="2",
+    classification=BICYCLE,
+    x=[10.0, 11.0],
+    y=[20.0, 21.0],
+    width=4.0,
+    height=8.0,
+    frames=[FIRST_FRAME, 2],
+    videos=[VIDEO, OTHER_VIDEO],
+)
+TRACKS = [CAR_TRACK, BICYCLE_TRACK]
+
+
+def create_tracks_dataframe() -> DataFrame:
+    return DataFrame(
+        {
+            track.TRACK_ID: [t.track_id for t in TRACKS for _ in range(len(t))],
+            track.TRACK_CLASSIFICATION: [
+                t.classification for t in TRACKS for _ in range(len(t))
+            ],
+            track.X: [x for t in TRACKS for x in t.x],
+            track.Y: [y for t in TRACKS for y in t.y],
+            track.W: [t.width for t in TRACKS for _ in range(len(t))],
+            track.H: [t.height for t in TRACKS for _ in range(len(t))],
+            track.FRAME: [frame for t in TRACKS for frame in t.frames],
+            track.VIDEO_NAME: [video for t in TRACKS for video in t.videos],
+        }
+    )
+
+
+def create_data_provider(data: DataFrame) -> Mock:
+    provider = Mock(spec=PolarsDataFrameProvider)
+    provider.get_data.return_value = data
+    return provider
+
+
+def test_create_line_segments_connects_detections_within_tracks_only() -> None:
+    segments = create_line_segments(create_tracks_dataframe())
+
+    assert segments.tolist() == CAR_TRACK.segments() + BICYCLE_TRACK.segments()
+
+
+class TestTrackStartEndPointPlotterPlotDataframe:
+    def test_plot_first_and_last_detection_of_each_track(self) -> None:
+        data = create_tracks_dataframe()
+        color_palette_provider = Mock(spec=ColorPaletteProvider)
+        color_palette_provider.get.return_value = {CAR: CAR_COLOR}
+        axes = Mock()
+        plotter = TrackStartEndPointPlotter(
+            create_data_provider(data), color_palette_provider
+        )
+
+        plotter.plot(axes)
+
+        start_call, end_call = axes.scatter.call_args_list
+        assert start_call.args[0].tolist() == [t.x[0] for t in TRACKS]
+        assert start_call.args[1].tolist() == [t.y[0] for t in TRACKS]
+        assert start_call.kwargs["c"] == [CAR_COLOR, DEFAULT_COLOR]
+        assert start_call.kwargs["marker"] == TRACK_START_SYMBOL
+        assert end_call.args[0].tolist() == [t.x[-1] for t in TRACKS]
+        assert end_call.args[1].tolist() == [t.y[-1] for t in TRACKS]
+        assert end_call.kwargs["marker"] == TRACK_END_SYMBOL
+        assert COLOR not in data.columns
+
+
+class TestTrackPointPlotterPlotDataframe:
+    def test_plot_points_per_classification(self) -> None:
+        color_palette_provider = Mock(spec=ColorPaletteProvider)
+        color_palette_provider.get.return_value = {
+            CAR: CAR_COLOR,
+            BICYCLE: BICYCLE_COLOR,
+        }
+        axes = Mock()
+        plotter = TrackPointPlotter(
+            create_data_provider(create_tracks_dataframe()), color_palette_provider
+        )
+
+        plotter.plot(axes)
+
+        car_call, bicycle_call = axes.plot.call_args_list
+        assert car_call.args[0].tolist() == CAR_TRACK.x
+        assert car_call.kwargs["color"] == CAR_COLOR
+        assert bicycle_call.args[1].tolist() == BICYCLE_TRACK.y
+        assert bicycle_call.kwargs["color"] == BICYCLE_COLOR
+
+
+class TestTrackGeometryPlotterPlotDataframe:
+    def test_add_one_line_collection_per_classification(self) -> None:
+        color_palette_provider = Mock(spec=ColorPaletteProvider)
+        color_palette_provider.get.return_value = {
+            CAR: CAR_COLOR,
+            BICYCLE: BICYCLE_COLOR,
+        }
+        axes = Mock()
+        plotter = TrackGeometryPlotter(
+            create_data_provider(create_tracks_dataframe()),
+            color_palette_provider,
+        )
+
+        plotter.plot(axes)
+
+        labels = [
+            call.args[0].get_label() for call in axes.add_collection.call_args_list
+        ]
+        assert labels == [CAR, BICYCLE]
+
+
+class TestPolarsTracksOffsetProvider:
+    def test_apply_offset(self) -> None:
+        offset = RelativeOffsetCoordinate(0.5, 1)
+        data = create_tracks_dataframe()
+        track_view_state = TrackViewState()
+        track_view_state.track_offset.set(offset)
+        provider = PolarsTracksOffsetProvider(
+            create_data_provider(data), track_view_state
+        )
+
+        result = provider.get_data()
+
+        assert result.get_column(track.X).to_list() == [
+            x + offset.x * t.width for t in TRACKS for x in t.x
+        ]
+        assert result.get_column(track.Y).to_list() == [
+            y + offset.y * t.height for t in TRACKS for y in t.y
+        ]
+        assert data.get_column(track.X).to_list() == [x for t in TRACKS for x in t.x]
+
+
+class TestFilterByVideoAndFrame:
+    def test_filter_by_video(self) -> None:
+        current_video = Mock()
+        current_video.get_video.return_value = OTHER_VIDEO
+        data_provider = create_data_provider(create_tracks_dataframe())
+
+        result = FilterByVideo(data_provider, current_video).get_data()
+
+        assert result.get_column(track.FRAME).to_list() == [
+            frame
+            for t in TRACKS
+            for frame, video in zip(t.frames, t.videos)
+            if video == OTHER_VIDEO
+        ]
+
+    def test_filter_by_frame(self) -> None:
+        current_frame = Mock()
+        current_frame.get_frame_number.return_value = FIRST_FRAME
+        data_provider = create_data_provider(create_tracks_dataframe())
+
+        result = FilterByFrame(data_provider, current_frame).get_data()
+
+        assert result.get_column(track.TRACK_ID).to_list() == [
+            t.track_id for t in TRACKS
+        ]
+
+
+class TestMatplotlibTrackPlotterFactory:
+    """The matplotlib factory must build the plotters the builder built before."""
+
+    ALPHA = 0.5
+    LINEWIDTH = 1.5
+    MARKERSIZE = 6
+    MARKER = "x"
+
+    def test_create_plotters(self) -> None:
+        image_factory = Mock(spec=TrackImageFactory)
+        factory = MatplotlibTrackPlotterFactory(image_factory, TrackViewState())
+        data_provider = Mock(spec=PolarsDataFrameProvider)
+        palette = Mock(spec=ColorPaletteProvider)
+
+        geometry = factory.create_track_geometry_plotter(
+            data_provider, palette, alpha=self.ALPHA
+        )
+        boxes = factory.create_track_bounding_box_plotter(
+            data_provider, palette, alpha=self.ALPHA, linewidth=self.LINEWIDTH
+        )
+        points = factory.create_track_point_plotter(
+            data_provider,
+            palette,
+            alpha=self.ALPHA,
+            markersize=self.MARKERSIZE,
+            marker=self.MARKER,
+        )
+
+        for plotter, implementation in [
+            (geometry, TrackGeometryPlotter),
+            (boxes, TrackBoundingBoxPlotter),
+            (points, TrackPointPlotter),
+        ]:
+            assert isinstance(plotter, MatplotlibTrackPlotter)
+            assert isinstance(plotter._plotter, implementation)
+            assert plotter._track_image_factory is image_factory

@@ -1,6 +1,6 @@
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from OTAnalytics.application.startup_config import InvalidTransferModeError
 from OTAnalytics.domain.transfer_mode import TransferMode

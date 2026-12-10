@@ -5,9 +5,10 @@ about the staging layout, which is what keeps lazy or streaming loading cheap to
 adopt later.
 """
 
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path, PurePosixPath
-from typing import Callable, Generator, cast
+from typing import Generator, cast
 
 import ijson
 

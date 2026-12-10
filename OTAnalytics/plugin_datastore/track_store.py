@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
 from bisect import bisect
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import Any, Callable, Generator, Iterable, Iterator, Optional, Sequence
+from typing import Any, Generator, Iterable, Iterator, Optional, Sequence
 
 import numpy
 import pandas
@@ -13,6 +14,7 @@ from pandas._typing import ListLike
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import track
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import Section, SectionId
@@ -38,6 +40,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
     TrackSegmentDataset,
     contains_true,
+    overlaps_window,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
@@ -272,6 +275,8 @@ class PandasDataFrameProvider:
         pass
 
 
+# TODO: Remove this class. It is not used by the application and does not
+#  support creating events since events are stored in a PolarsEventDataset.
 class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
     @property
     def track_ids(self) -> TrackIdSet:
@@ -479,6 +484,20 @@ class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
             if track.last_detection.occurrence < date
         )
 
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        candidates = None if track_ids is None else set(track_ids)
+        return PythonTrackIdSet(
+            track.id
+            for track in self.as_list()
+            if (candidates is None or track.id in candidates)
+            and overlaps_window(track, start, end)
+        )
+
     def remove(self, track_id: TrackId) -> "PandasTrackDataset":
         remaining_tracks = self._dataset.drop(unpack(track_id), errors="ignore")
         updated_geometry_datasets = self._remove_from_geometry_dataset([track_id.id])
@@ -655,6 +674,14 @@ class PandasTrackDataset(TrackDataset, PandasDataFrameProvider):
         for offset in offsets:
             if offset not in self._geometry_datasets.keys():
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
+
+    def scene_events(self) -> EventDataset:
+        raise NotImplementedError
+
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        raise NotImplementedError
 
     def get_first_segments(self) -> TrackSegmentDataset:
         segments = self.__create_segments()

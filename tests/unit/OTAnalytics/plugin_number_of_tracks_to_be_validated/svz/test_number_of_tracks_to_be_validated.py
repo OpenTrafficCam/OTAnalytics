@@ -1,12 +1,16 @@
 from unittest.mock import Mock
 
+import polars as pl
 import pytest
-from pandas import DataFrame
+from polars import DataFrame
+from polars.testing import assert_frame_equal
 
 from OTAnalytics.domain.otc_classes import OtcClasses
-from OTAnalytics.domain.track import OCCURRENCE, TRACK_CLASSIFICATION, TRACK_ID, Track
-from OTAnalytics.domain.track_dataset.track_dataset import TRACK_GEOMETRY_FACTORY
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
+from OTAnalytics.domain.track import TRACK_CLASSIFICATION, TRACK_ID, Track
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
+)
 from OTAnalytics.plugin_number_of_tracks_to_be_validated.calculation_strategy import (
     DETECTION_RATE,
 )
@@ -70,23 +74,36 @@ def given_track_dataset(
     track_two_false_detection_classes: Track,
     track_with_no_assignment: Track,
     track_pedestrian: Track,
-    track_geometry_factory: TRACK_GEOMETRY_FACTORY,
-) -> PandasTrackDataset:
-    return PandasTrackDataset.from_list(
+) -> PolarsTrackDataset:
+    return PolarsTrackDataset.from_list(
         [
             track_perfect,
             track_two_false_detection_classes,
             track_with_no_assignment,
             track_pedestrian,
         ],
-        track_geometry_factory,
+        PolarsTrackGeometryDataset.from_track_dataset,
     )
 
 
+def to_polars(dataset: PolarsTrackDataset, tracks: list[Track]) -> DataFrame:
+    data = dataset.get_data()
+    track_ids = [track.id.id for track in tracks]
+    return data.filter(pl.col(TRACK_ID).is_in(track_ids))
+
+
 @pytest.fixture
-def given_tracks_provider(given_track_dataset: PandasTrackDataset) -> Mock:
+def given_tracks_provider(
+    given_track_dataset: PolarsTrackDataset,
+    track_perfect: Track,
+    track_two_false_detection_classes: Track,
+    track_pedestrian: Track,
+) -> Mock:
     given = Mock()
-    given.provide.return_value = given_track_dataset.get_data()
+    given.provide.return_value = to_polars(
+        given_track_dataset,
+        [track_perfect, track_two_false_detection_classes, track_pedestrian],
+    )
     return given
 
 
@@ -125,7 +142,7 @@ def given_detection_rate_strategy(
                 DETECTION_RATE: 0.79,
             },
         ]
-    ).set_index([TRACK_ID, TRACK_CLASSIFICATION])
+    )
     strategy.calculate.return_value = data
     return strategy
 
@@ -137,15 +154,12 @@ def given_rates_builder() -> MetricRatesBuilder:
 
 @pytest.fixture
 def expected_tracks_assigned_to_flows_dataframe(
-    given_track_dataset: PandasTrackDataset,
+    given_track_dataset: PolarsTrackDataset,
     track_perfect: Track,
     track_two_false_detection_classes: Track,
 ) -> DataFrame:
-    data = given_track_dataset.get_data()
-    return (
-        (data.loc[[track_perfect.id.id, track_two_false_detection_classes.id.id]])
-        .reset_index()
-        .set_index([TRACK_ID, OCCURRENCE])
+    return to_polars(
+        given_track_dataset, [track_perfect, track_two_false_detection_classes]
     )
 
 
@@ -177,10 +191,66 @@ class TestSvzNumberOfTracksToBeValidated:
         self.assert_strategy_called_with_tracks_assigned_to_flows(
             given_detection_rate_strategy, expected_tracks_assigned_to_flows_dataframe
         )
-        given_tracks_provider.provide.assert_called_once()
+        given_tracks_provider.provide.assert_called_once_with(
+            given_tracks_assigned_to_all_flows.get_ids.return_value
+        )
+
+    def test_calculate_without_tracks(
+        self,
+        given_tracks_assigned_to_all_flows: Mock,
+        given_detection_rate_strategy: Mock,
+        given_rates_builder: MetricRatesBuilder,
+    ) -> None:
+        tracks_provider = Mock()
+        tracks_provider.provide.return_value = None
+        target = SvzNumberOfTracksToBeValidated(
+            tracks_provider=tracks_provider,
+            tracks_assigned_to_all_flows=given_tracks_assigned_to_all_flows,
+            detection_rate_strategy=given_detection_rate_strategy,
+            metric_rates_builder=given_rates_builder,
+        )
+
+        assert target.calculate() == 0
+        given_detection_rate_strategy.calculate.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "detection_rate, expected",
+        [
+            (0.8949, 1),
+            (0.8951, 0),
+            (0.9000, 0),
+        ],
+    )
+    def test_calculate_compares_rates_at_svz_precision(
+        self,
+        given_tracks_provider: Mock,
+        given_tracks_assigned_to_all_flows: Mock,
+        given_rates_builder: MetricRatesBuilder,
+        detection_rate: float,
+        expected: int,
+    ) -> None:
+        """A rate rounding up to the SVZ rate of cars needs no validation."""
+        strategy = Mock()
+        strategy.calculate.return_value = DataFrame(
+            [
+                {
+                    TRACK_ID: "car",
+                    TRACK_CLASSIFICATION: OtcClasses.CAR,
+                    DETECTION_RATE: detection_rate,
+                }
+            ]
+        )
+        target = SvzNumberOfTracksToBeValidated(
+            tracks_provider=given_tracks_provider,
+            tracks_assigned_to_all_flows=given_tracks_assigned_to_all_flows,
+            detection_rate_strategy=strategy,
+            metric_rates_builder=given_rates_builder,
+        )
+
+        assert target.calculate() == expected
 
     def assert_strategy_called_with_tracks_assigned_to_flows(
         self, detection_rate_strategy: Mock, expected: DataFrame
     ) -> None:
         actual = detection_rate_strategy.calculate.call_args[0][0]
-        assert actual.equals(expected)
+        assert_frame_equal(actual, expected)

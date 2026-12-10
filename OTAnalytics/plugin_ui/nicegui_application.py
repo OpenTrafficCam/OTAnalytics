@@ -252,8 +252,6 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
 
     @cached_property
     def visualization_builder(self) -> VisualizationBuilder:
-        """Without a legend in the track image: the class legend on the canvas
-        shows the class colours."""
         return VisualizationBuilder(
             self.datastore,
             self.intersection_repository,
@@ -265,7 +263,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             self.track_image_factory,
             self.track_id_set_factory,
             self.current_orthophoto_image.get,
-            enable_single_legend=False,
+            track_plotter_factory=self.track_plotter_factory,
         )
 
     @cached_property

@@ -1,8 +1,9 @@
+import logging
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from shutil import copy2, rmtree
 from typing import Any, AsyncIterator
-from unittest.mock import AsyncMock, Mock, PropertyMock, patch
+from unittest.mock import AsyncMock, Mock, PropertyMock, call, patch
 
 import pytest
 
@@ -33,7 +34,7 @@ from OTAnalytics.application.config import (
 from OTAnalytics.application.datastore import VideoParser
 from OTAnalytics.application.eventlist import SceneActionDetector
 from OTAnalytics.application.export_formats.export_mode import MERGE, OVERWRITE
-from OTAnalytics.application.logger import DEFAULT_LOG_FILE
+from OTAnalytics.application.logger import DEFAULT_LOG_FILE, LOGGER_NAME
 from OTAnalytics.application.parser.cli_parser import (
     CliArguments,
     CliMode,
@@ -41,9 +42,14 @@ from OTAnalytics.application.parser.cli_parser import (
 )
 from OTAnalytics.application.parser.config_parser import ConfigParser
 from OTAnalytics.application.parser.flow_parser import FlowParser
-from OTAnalytics.application.parser.track_parser import TrackParser
+from OTAnalytics.application.parser.track_parser import (
+    DetectionMetadata,
+    TrackParser,
+    TracksParseResult,
+)
 from OTAnalytics.application.run_configuration import RunConfiguration
 from OTAnalytics.application.state import TracksMetadata, VideosMetadata
+from OTAnalytics.application.track_input_source import OttrkFileInputSource
 from OTAnalytics.application.use_cases.apply_cli_cuts import ApplyCliCuts
 from OTAnalytics.application.use_cases.assignment_repository import (
     GetRoadUserAssignments,
@@ -120,13 +126,16 @@ from OTAnalytics.domain.orthophoto import OrthophotoRequired
 from OTAnalytics.domain.progress import NoProgressbarBuilder
 from OTAnalytics.domain.section import SectionId, SectionRepository, SectionType
 from OTAnalytics.domain.track import TrackId
+from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
 from OTAnalytics.domain.track_repository import TrackRepository
 from OTAnalytics.domain.video import VideoMetadata
+from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
-from OTAnalytics.plugin_datastore.python_track_store import (
-    ByMaxConfidence,
-    PythonTrackDataset,
+from OTAnalytics.plugin_datastore.polars_track_store import (
+    PolarsByMaxConfidence,
+    PolarsTrackDataset,
 )
+from OTAnalytics.plugin_datastore.python_track_store import ByMaxConfidence
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
 )
@@ -449,10 +458,14 @@ class TestOTAnalyticsCli:
 
     def cli_dependencies_old(self) -> dict[str, Any]:
         track_repository = TrackRepository(
-            PythonTrackDataset(ShapelyTrackGeometryDataset.from_track_dataset)
+            PolarsTrackDataset.from_list(
+                [],
+                PolarsTrackGeometryDataset.from_track_dataset,
+                PolarsByMaxConfidence(),
+            )
         )
         section_repository = SectionRepository()
-        event_repository = EventRepository()
+        event_repository = EventRepository(PolarsEventDatasetFactory())
         flow_repository = FlowRepository()
         add_events = AddEvents(event_repository)
 
@@ -467,8 +480,9 @@ class TestOTAnalyticsCli:
         clear_all_events = ClearAllEvents(event_repository)
         create_intersection_events = SimpleCreateIntersectionEvents(
             BatchedTracksRunIntersect(
-                MultiprocessingIntersectParallelization(),
+                MultiprocessingIntersectParallelization(PolarsEventDatasetFactory()),
                 get_all_tracks,
+                PolarsEventDatasetFactory(),
             ),
             section_repository.get_all,
             add_events,
@@ -557,10 +571,16 @@ class TestOTAnalyticsCli:
 
     @pytest.fixture
     def cli_dependencies(self) -> dict[str, Any]:
-        track_geometry_factory = ShapelyTrackGeometryDataset.from_track_dataset
-        track_repository = TrackRepository(PythonTrackDataset(track_geometry_factory))
+        track_geometry_factory = PolarsTrackGeometryDataset.from_track_dataset
+        track_repository = TrackRepository(
+            PolarsTrackDataset.from_list(
+                [],
+                track_geometry_factory,
+                PolarsByMaxConfidence(),
+            )
+        )
         section_repository = SectionRepository()
-        event_repository = EventRepository()
+        event_repository = EventRepository(PolarsEventDatasetFactory())
         flow_repository = FlowRepository()
         add_events = AddEvents(event_repository)
 
@@ -575,8 +595,9 @@ class TestOTAnalyticsCli:
         clear_all_events = ClearAllEvents(event_repository)
         create_intersection_events = SimpleCreateIntersectionEvents(
             BatchedTracksRunIntersect(
-                MultiprocessingIntersectParallelization(),
+                MultiprocessingIntersectParallelization(PolarsEventDatasetFactory()),
                 get_all_tracks,
+                PolarsEventDatasetFactory(),
             ),
             section_repository.get_all,
             add_events,
@@ -990,6 +1011,91 @@ class TestOTAnalyticsCli:
 
         assert expected_event_list_file.exists()
         assert expected_counts_file.exists()
+
+    @pytest.mark.asyncio
+    async def test_bulk_parses_all_track_files_in_one_step(
+        self, mock_cli_bulk_dependencies: dict[str, Mock], mock_flow_parser: FlowParser
+    ) -> None:
+        """Parsing the files at once avoids merging the tracks of each file."""
+        files = [Path("first.ottrk"), Path("second.ottrk")]
+        car, bicyclist = frozenset(["car"]), frozenset(["bicyclist"])
+        first_video, second_video = Mock(spec=VideoMetadata), Mock(spec=VideoMetadata)
+        parse_result = TracksParseResult(
+            tracks=Mock(spec=TrackDataset),
+            detections_metadata=[DetectionMetadata(car), DetectionMetadata(bicyclist)],
+            videos_metadata=[first_video, second_video],
+            geo_only_per_file=[False, False],
+        )
+        track_parser = mock_cli_bulk_dependencies[self.TRACK_PARSER]
+        track_parser.parse_files.return_value = parse_result
+        run_config = create_run_config(mock_flow_parser, cli_mode=CliMode.BULK)
+        cli = OTAnalyticsBulkCli(run_config, **mock_cli_bulk_dependencies)
+
+        await cli._parse_tracks(input_source_of(files))
+
+        track_parser.parse_files.assert_called_once_with(files)
+        track_parser.parse.assert_not_called()
+        mock_cli_bulk_dependencies[self.ADD_ALL_TRACKS].assert_called_once_with(
+            parse_result.tracks
+        )
+        tracks_metadata = mock_cli_bulk_dependencies[self.TRACKS_METADATA]
+        assert tracks_metadata.update_detection_classes.call_args_list == [
+            call(car),
+            call(bicyclist),
+        ]
+        videos_metadata = mock_cli_bulk_dependencies[self.VIDEOS_METADATA]
+        assert videos_metadata.update.call_args_list == [
+            call(first_video),
+            call(second_video),
+        ]
+        progressbar = mock_cli_bulk_dependencies[self.PROGRESSBAR]
+        progressbar.start.assert_called_once_with(
+            "Parsing track files", "files", len(files)
+        )
+        progressbar.start.return_value.close.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_bulk_reports_the_parsed_track_files(
+        self,
+        mock_cli_bulk_dependencies: dict[str, Mock],
+        mock_flow_parser: FlowParser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Progressbars that only decorate a sequence show nothing on their own."""
+        files = [Path("first.ottrk"), Path("second.ottrk")]
+        track_parser = mock_cli_bulk_dependencies[self.TRACK_PARSER]
+        track_parser.parse_files.return_value = TracksParseResult(
+            tracks=Mock(spec=TrackDataset),
+            detections_metadata=[],
+            videos_metadata=[],
+            geo_only_per_file=[False, False],
+        )
+        run_config = create_run_config(mock_flow_parser, cli_mode=CliMode.BULK)
+        cli = OTAnalyticsBulkCli(run_config, **mock_cli_bulk_dependencies)
+
+        with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
+            await cli._parse_tracks(input_source_of(files))
+
+        progress = mock_cli_bulk_dependencies[self.PROGRESSBAR].start.return_value
+        assert progress.complete.call_args_list == [
+            call("first.ottrk"),
+            call("second.ottrk"),
+        ]
+        messages = [record.getMessage() for record in caplog.records]
+        assert "Parsing 2 track files ..." in messages
+        assert "Parsed 2 track files." in messages
+
+    @pytest.mark.asyncio
+    async def test_bulk_parses_nothing_without_track_files(
+        self, mock_cli_bulk_dependencies: dict[str, Mock], mock_flow_parser: FlowParser
+    ) -> None:
+        run_config = create_run_config(mock_flow_parser, cli_mode=CliMode.BULK)
+        cli = OTAnalyticsBulkCli(run_config, **mock_cli_bulk_dependencies)
+
+        await cli._parse_tracks(input_source_of([]))
+
+        mock_cli_bulk_dependencies[self.TRACK_PARSER].parse_files.assert_not_called()
+        mock_cli_bulk_dependencies[self.ADD_ALL_TRACKS].assert_not_called()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1652,3 +1758,15 @@ class TestOTAnalyticsCli:
             dependencies[self.APPLY_CLI_CUTS].apply.assert_called_once_with(
                 sections, preserve_cutting_sections=True
             )
+
+
+def input_source_of(files: list[Path]) -> OttrkFileInputSource:
+    """Input source producing the given files in the given order."""
+
+    async def produce() -> AsyncIterator[Path]:
+        for file in files:
+            yield file
+
+    input_source = Mock(spec=OttrkFileInputSource)
+    input_source.produce = produce
+    return input_source

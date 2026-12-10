@@ -1,33 +1,26 @@
 from abc import ABC, abstractmethod
-from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import (
-    Any,
-    Callable,
-    Generator,
-    Iterable,
-    Iterator,
-    Optional,
-    Sequence,
-    cast,
-)
+from typing import Any, Generator, Iterable, Iterator, Optional, Sequence, cast
 
 import numpy
 import polars as pl
 import shapely
 from more_itertools import batched
+from polars.dataframe.group_by import GroupBy
 from shapely.creation import prepare
 from shapely.geometry.base import BaseGeometry
 from shapely.vectorized import contains
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import track
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
-from OTAnalytics.domain.section import Section, SectionId
-from OTAnalytics.domain.track import Detection, Track, TrackId, pack, unpack
+from OTAnalytics.domain.section import Section
+from OTAnalytics.domain.track import Detection, Track, TrackId, unpack
 from OTAnalytics.domain.track_dataset.track_dataset import (
     END_FRAME,
     END_GEO_X,
@@ -50,8 +43,16 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackDoesNotExistError,
     TrackIdSet,
     TrackSegmentDataset,
+    common_georeference_metadata,
+    is_open_window,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_event_store import (
+    INSIDE,
+    PolarsEventDataset,
+    create_area_events,
+    create_scene_events,
+)
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     ROW_ID,
@@ -61,6 +62,8 @@ from OTAnalytics.plugin_parser import ottrk_dataformat
 
 RANK = "rank"
 MINIMUM_DETECTIONS = 2
+# A segment connects two consecutive detections of a track.
+DETECTIONS_PER_SEGMENT = 2
 OLD_TRACK_ID = "old_track_id"
 
 
@@ -291,6 +294,41 @@ def drop_row_id(df: pl.DataFrame) -> pl.DataFrame:
     return df.drop(ROW_ID, strict=False)
 
 
+def concat_track_dataframes(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
+    """Concatenate the detections of several DataFrames into one.
+
+    Keeps only the track columns, in a common order. The geo columns are kept if
+    any DataFrame has them, and filled with nulls where they are missing. Empty
+    DataFrames are skipped: they may lack columns, e.g. the file of a quiet
+    recording.
+
+    Args:
+        frames (Sequence[pl.DataFrame]): detections.
+
+    Returns:
+        pl.DataFrame: the detections of all DataFrames, without row ids. An empty
+            DataFrame with the track columns if no DataFrame holds detections.
+    """
+    frames = [frame for frame in frames if not frame.is_empty()]
+    if not frames:
+        return drop_row_id(create_empty_dataframe())
+    any_has_geo = any(
+        all(column in frame.columns for column in GEO_COLUMNS) for frame in frames
+    )
+    columns = COLUMNS + GEO_COLUMNS if any_has_geo else COLUMNS
+
+    def prepare(frame: pl.DataFrame) -> pl.DataFrame:
+        frame = drop_row_id(frame)
+        if any_has_geo:
+            missing = [column for column in GEO_COLUMNS if column not in frame.columns]
+            frame = frame.with_columns(
+                pl.lit(None, dtype=pl.Float64).alias(column) for column in missing
+            )
+        return frame.select(columns)
+
+    return pl.concat([prepare(frame) for frame in frames])
+
+
 POLARS_TRACK_GEOMETRY_FACTORY = Callable[
     [TrackDataset, RelativeOffsetCoordinate], PolarsTrackGeometryDataset
 ]
@@ -323,19 +361,19 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
 
     @property
     def first_occurrence(self) -> datetime | None:
-        if not len(self):
+        if self._dataset.is_empty():
             return None
         return cast(datetime, self._dataset.get_column(track.OCCURRENCE).min())
 
     @property
     def last_occurrence(self) -> datetime | None:
-        if not len(self):
+        if self._dataset.is_empty():
             return None
         return cast(datetime, self._dataset.get_column(track.OCCURRENCE).max())
 
     @property
     def classifications(self) -> frozenset[str]:
-        if not len(self):
+        if self._dataset.is_empty():
             return frozenset()
         return frozenset(self._dataset.get_column(track.TRACK_CLASSIFICATION).unique())
 
@@ -459,15 +497,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             raise ValueError("No datasets to merge")
 
         first_dataset = datasets[0]
-        other_datasets = datasets[1:]
-
-        expected_metadata = first_dataset.georeference_metadata
-        for ds in other_datasets:
-            if ds.georeference_metadata != expected_metadata:
-                raise IncompatibleGeoreferenceMetadataError(
-                    "Cannot merge datasets with different georeference metadata: "
-                    f"expected {expected_metadata!r}, got {ds.georeference_metadata!r}"
-                )
+        expected_metadata = common_georeference_metadata(
+            [ds.georeference_metadata for ds in datasets]
+        )
 
         factory = first_dataset.track_geometry_factory
         calculator = first_dataset.calculator
@@ -480,20 +512,8 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 georeference_metadata=expected_metadata,
             )
 
-        any_has_geo = any(dataset_has_geo_columns(ds) for ds in non_empty)
-
-        def _prepare(dataset: "PolarsTrackDataset") -> pl.DataFrame:
-            df = drop_row_id(dataset.get_data())
-            if any_has_geo:
-                for col in GEO_COLUMNS:
-                    if col not in df.columns:
-                        df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias(col))
-                return df.select(COLUMNS + GEO_COLUMNS)
-            return df.select(COLUMNS)
-
-        frames = [_prepare(ds) for ds in non_empty]
         return cls.from_dataframe(
-            pl.concat(frames),
+            concat_track_dataframes([ds.get_data() for ds in non_empty]),
             factory,
             calculator=calculator,
             georeference_metadata=expected_metadata,
@@ -530,6 +550,8 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         )
 
         if self._dataset.is_empty():
+            if self._is_built_alike(other):
+                return cast(PolarsTrackDataset, other)
             return PolarsTrackDataset.from_dataframe(
                 new_tracks,
                 self.track_geometry_factory,
@@ -593,6 +615,18 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             georeference_metadata=self._georeference_metadata,
         )
 
+    def _is_built_alike(self, other: Iterable[Track]) -> bool:
+        """Whether `other` is a dataset as this one would build it from its data.
+
+        Such a dataset is sorted and classified already and can be used as it is,
+        e.g. the dataset of freshly parsed track files.
+        """
+        return (
+            isinstance(other, PolarsTrackDataset)
+            and other.track_geometry_factory == self.track_geometry_factory
+            and type(other.calculator) is type(self.calculator)
+        )
+
     def __get_tracks(self, other: Iterable[Track]) -> pl.DataFrame:
         if isinstance(other, PolarsDataFrameProvider):
             return other.get_data()
@@ -650,6 +684,37 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             .get_column(LEVEL_TRACK_ID)
         )
         return PolarsTrackIdSet(stale)
+
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        data = self._dataset
+        if track_ids is not None:
+            data = data.filter(
+                pl.col(LEVEL_TRACK_ID).is_in(
+                    pl.Series(self.__to_raw_ids(track_ids), dtype=pl.String).implode()
+                )
+            )
+        if data.is_empty():
+            return PolarsTrackIdSet()
+        if is_open_window(start, end):
+            return PolarsTrackIdSet(data.get_column(LEVEL_TRACK_ID).unique())
+        # Same bounds as overlaps_window, evaluated per track on its detections.
+        overlapping = pl.lit(True)
+        if end is not None:
+            overlapping = overlapping & (pl.col(track.OCCURRENCE).min() <= end)
+        if start is not None:
+            overlapping = overlapping & (pl.col(track.OCCURRENCE).max() >= start)
+        ids = (
+            data.group_by(LEVEL_TRACK_ID)
+            .agg(overlapping.alias("_overlapping"))
+            .filter(pl.col("_overlapping"))
+            .get_column(LEVEL_TRACK_ID)
+        )
+        return PolarsTrackIdSet(ids)
 
     def _create_track_flyweight(self, track_id: str) -> Track:
         """Create a Track flyweight object for the given track_id."""
@@ -758,6 +823,22 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             )
         return result
 
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        events: EventDataset = PolarsEventDataset()
+        if self._dataset.is_empty():
+            return events
+        for _section in sections:
+            inside = self.__calculate_contains_by_section_mask(_section)
+            if not inside.any():
+                continue
+            detections = self._dataset.with_columns(pl.Series(INSIDE, inside))
+            events = events.add_all(
+                PolarsEventDataset(create_area_events(detections, _section.id, offset))
+            )
+        return events
+
     def __calculate_contains_by_section_mask(self, section: Section) -> numpy.ndarray:
         section_geom = area_section_to_shapely(section)
         offset = section.get_offset(EventType.SECTION_ENTER)
@@ -768,26 +849,6 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             self._dataset[track.Y] + offset.y * self._dataset[track.H]
         ).to_numpy()
         return contains(section_geom, x_coords, y_coords)
-
-    def contained_by_sections(
-        self, sections: list[Section], offset: RelativeOffsetCoordinate
-    ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:
-        contains_result: dict[TrackId, list[tuple[SectionId, list[bool]]]] = (
-            defaultdict(list)
-        )
-        for _section in sections:
-            contains_masks = self.__calculate_contains_by_section_mask(_section)
-            if any(contains_masks):
-                temp = (
-                    self._dataset.with_columns(
-                        pl.Series("contains_mask", contains_masks)
-                    )
-                    .group_by(pl.col(track.TRACK_ID))
-                    .agg(pl.col("contains_mask").alias("grouped"))
-                )
-                for track_id, contains_mask in temp.iter_rows():
-                    contains_result[pack(track_id)].append((_section.id, contains_mask))
-        return contains_result
 
     def _add_to_geometry_dataset(self, dataset: "PolarsTrackDataset") -> dict:
         """Add to geometry dataset - placeholder implementation."""
@@ -801,24 +862,47 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
 
     def get_first_segments(self) -> TrackSegmentDataset:
-        segments = self.__create_segments()
-        if segments.is_empty():
-            return PolarsTrackSegmentDataset(segments)
-
-        first_segments = segments.group_by(LEVEL_TRACK_ID, maintain_order=True).first()
-        return PolarsTrackSegmentDataset(first_segments)
+        return PolarsTrackSegmentDataset(self.__first_segments())
 
     def get_last_segments(self) -> TrackSegmentDataset:
-        segments = self.__create_segments()
+        return PolarsTrackSegmentDataset(self.__last_segments())
+
+    def scene_events(self) -> EventDataset:
+        return PolarsEventDataset(
+            pl.concat(
+                [
+                    create_scene_events(self.__first_segments(), EventType.ENTER_SCENE),
+                    create_scene_events(self.__last_segments(), EventType.LEAVE_SCENE),
+                ],
+                how="diagonal_relaxed",
+            )
+        )
+
+    def __first_segments(self) -> pl.DataFrame:
+        segments = self.__create_segments(
+            self.__detections_by_track().head(DETECTIONS_PER_SEGMENT)
+        )
         if segments.is_empty():
-            return PolarsTrackSegmentDataset(segments)
+            return segments
+        return segments.group_by(LEVEL_TRACK_ID, maintain_order=True).first()
 
-        last_segments = segments.group_by(LEVEL_TRACK_ID, maintain_order=True).last()
-        return PolarsTrackSegmentDataset(last_segments)
+    def __last_segments(self) -> pl.DataFrame:
+        segments = self.__create_segments(
+            self.__detections_by_track().tail(DETECTIONS_PER_SEGMENT)
+        )
+        if segments.is_empty():
+            return segments
+        return segments.group_by(LEVEL_TRACK_ID, maintain_order=True).last()
 
-    def __create_segments(self) -> pl.DataFrame:
-        """Create track segments from detections."""
-        if self._dataset.is_empty():
+    def __detections_by_track(self) -> GroupBy:
+        """Group the detections by track, ordered by occurrence within each track."""
+        return self._dataset.sort([LEVEL_TRACK_ID, LEVEL_OCCURRENCE]).group_by(
+            LEVEL_TRACK_ID, maintain_order=True
+        )
+
+    def __create_segments(self, detections: pl.DataFrame) -> pl.DataFrame:
+        """Create track segments from the given detections of this dataset."""
+        if detections.is_empty():
             schema = {
                 track.TRACK_ID: pl.Utf8,
                 track.OCCURRENCE: pl.Datetime,
@@ -836,7 +920,7 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             }
             return pl.DataFrame(schema=schema)
 
-        data = self._dataset.sort([LEVEL_TRACK_ID, LEVEL_OCCURRENCE])
+        data = detections.sort([LEVEL_TRACK_ID, LEVEL_OCCURRENCE])
         has_geo = track.GEO_X in data.columns and track.GEO_Y in data.columns
 
         geo_start_columns = (
@@ -1041,6 +1125,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         return PolarsTrackIdSet(existing_ids)
 
     def split(self, batches: int) -> Sequence["PolarsTrackDataset"]:
+        if batches == 1:
+            return [self]
+
         dataset_size = len(self)
         if dataset_size == 0:
             return [self]
