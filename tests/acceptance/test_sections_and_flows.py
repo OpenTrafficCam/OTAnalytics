@@ -7,7 +7,6 @@ import pytest
 from playwright.sync_api import Page, expect  # type: ignore  # noqa: E402
 
 from OTAnalytics.application.resources.resource_manager import (
-    FlowAndSectionKeys,
     ResourceManager,
     SectionKeys,
 )
@@ -21,11 +20,11 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.dialog import (
     MARKER_APPLY as MARKER_DIALOG_APPLY,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form import (
-    EDIT_COLOR,
     EDIT_KNOB_ID_PREFIX,
     MARKER_INTERACTIVE_IMAGE,
 )
-from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.container import (
+from OTAnalytics.plugin_ui.nicegui_gui.pages.configuration_bar.container import (
+    MARKER_TAB_FLOW,
     MARKER_TAB_SECTION,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.flow_form import (
@@ -35,6 +34,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.flow_form im
     MARKER_FLOW_TABLE,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.sections_form import (  # noqa
+    MARKER_BUTTON_ADD_LINE,
     MARKER_SECTION_TABLE,
 )
 from tests.acceptance.conftest import (
@@ -42,6 +42,7 @@ from tests.acceptance.conftest import (
     ACCEPTANCE_TEST_PYTEST_TIMEOUT,
     ACCEPTANCE_TEST_WAIT_TIMEOUT,
     PLAYWRIGHT_POLL_INTERVAL_SLOW_MS,
+    SECTIONS,
     NiceGUITestServer,
 )
 from tests.utils.playwright_helpers import (
@@ -51,6 +52,7 @@ from tests.utils.playwright_helpers import (
     go_to_sections_with_one_video,
     load_main_page,
     navigate_and_prepare,
+    open_group,
     save_project_as,
     search_for_marker_element,
     setup_with_preconfigured_otconfig,
@@ -109,7 +111,7 @@ class TestAddLineSectionWithDialog:
 
         # Switch to Sections tab
 
-        search_for_marker_element(page, MARKER_TAB_SECTION).first.click()
+        open_group(page, MARKER_TAB_SECTION)
 
         # Create two additional sections
         names = ["First-Line", "Second-Line"]
@@ -140,9 +142,7 @@ class TestAddLineSectionWithDialog:
         setup_with_preconfigured_otconfig(page, resource_manager, otconfig_path)
 
         # Switch to Flows tab (sections already exist from preconfigured file)
-        page.get_by_text(
-            resource_manager.get(FlowAndSectionKeys.TAB_FLOW), exact=True
-        ).click()
+        open_group(page, MARKER_TAB_FLOW)
 
         custom_flow_name = "My-Flow"
         create_flow(page, resource_manager, custom_flow_name)
@@ -186,12 +186,10 @@ class TestAddLineSectionWithDialog:
         setup_with_preconfigured_otconfig(page, resource_manager, otconfig_path)
 
         # Get section names from the preconfigured file
-        names = ["North-Section", "South-Section"]
+        names = list(SECTIONS)
 
         # Switch to Flows tab
-        page.get_by_text(
-            resource_manager.get(FlowAndSectionKeys.TAB_FLOW), exact=True
-        ).click()
+        open_group(page, MARKER_TAB_FLOW)
 
         # Create one flow then remove it
         temp_flow_name = "Temp-Flow"
@@ -235,7 +233,12 @@ class TestAddLineSectionWithDialog:
 
 
 SECTION_EDITOR_SETTLE_MS = 300
-NORTH_SECTION = "North-Section"
+SECTION = next(iter(SECTIONS))
+SECTION_START, SECTION_END = SECTIONS[SECTION]
+SECTION_MIDDLE = (
+    (SECTION_START[0] + SECTION_END[0]) / 2,
+    (SECTION_START[1] + SECTION_END[1]) / 2,
+)
 
 
 def _canvas_image(page: Page) -> Any:
@@ -256,7 +259,7 @@ def _to_page_position(page: Page, x: float, y: float) -> tuple[float, float]:
 
 def _edit_knobs(page: Page) -> Any:
     return search_for_marker_element(page, MARKER_INTERACTIVE_IMAGE).locator(
-        f"svg circle[id^='{EDIT_KNOB_ID_PREFIX}']"
+        f"svg path[id^='{EDIT_KNOB_ID_PREFIX}']"
     )
 
 
@@ -283,7 +286,7 @@ def _open_sections_of_preconfigured_project(
         Path(__file__).parents[1] / "data" / "sections_created_test_file.otconfig"
     )
     setup_with_preconfigured_otconfig(page, resource_manager, otconfig_path)
-    search_for_marker_element(page, MARKER_TAB_SECTION).first.click()
+    open_group(page, MARKER_TAB_SECTION)
     _dismiss_notifications(page)
 
 
@@ -334,15 +337,17 @@ class TestSectionEditorOnCanvas:
     ) -> None:
         """Draw a line section: preview follows the mouse, right click finishes."""
         _open_sections_of_preconfigured_project(page, external_app, resource_manager)
-        page.get_by_text(
-            resource_manager.get(SectionKeys.BUTTON_ADD_LINE), exact=True
-        ).click()
+        add_line = search_for_marker_element(page, MARKER_BUTTON_ADD_LINE).first
+        add_line.click()
+        # The canvas subscribes to mouse moves with the same update that disables
+        # the button. Moves before that update are not sent to the server.
+        expect(add_line).to_be_disabled()
 
         _click(page, 40, 200)
         _move_mouse(page, 200, 260)
 
         preview = search_for_marker_element(page, MARKER_INTERACTIVE_IMAGE).locator(
-            f"svg polyline[stroke='{EDIT_COLOR}']"
+            "svg line.ota-rubber"
         )
         expect(preview).to_have_count(1)
 
@@ -372,12 +377,12 @@ class TestSectionEditorOnCanvas:
 
         knobs = _edit_knobs(page)
 
-        _edit_geometry_of(page, resource_manager, NORTH_SECTION)
+        _edit_geometry_of(page, resource_manager, SECTION)
         expect(knobs).to_have_count(2)
-        _move_mouse(page, 88, 60)
+        _move_mouse(page, *SECTION_MIDDLE)
         _press(page, "+")
         expect(knobs).to_have_count(3)
-        _click(page, 88, 60)
+        _click(page, *SECTION_MIDDLE)
         _press(page, "Enter")
         expect(knobs).to_have_count(0)
 
@@ -385,13 +390,13 @@ class TestSectionEditorOnCanvas:
             page,
             resource_manager,
             test_data_tmp_dir / "inserted.otconfig",
-            NORTH_SECTION,
+            SECTION,
         )
         assert len(coordinates) == 3
-        assert coordinates[0] == (22, 22)
-        assert coordinates[2] == (154, 66)
+        assert coordinates[0] == SECTION_START
+        assert coordinates[2] == SECTION_END
 
-        _edit_geometry_of(page, resource_manager, NORTH_SECTION)
+        _edit_geometry_of(page, resource_manager, SECTION)
         expect(knobs).to_have_count(3)
         _click(page, *coordinates[1])
         _press(page, "Delete")
@@ -403,6 +408,6 @@ class TestSectionEditorOnCanvas:
             page,
             resource_manager,
             test_data_tmp_dir / "deleted.otconfig",
-            NORTH_SECTION,
+            SECTION,
         )
-        assert coordinates == [(22, 22), (154, 66)]
+        assert coordinates == [SECTION_START, SECTION_END]
