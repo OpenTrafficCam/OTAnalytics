@@ -263,6 +263,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             self.track_image_factory,
             self.track_id_set_factory,
             self.current_orthophoto_image.get,
+            track_plotter_factory=self.track_plotter_factory,
         )
 
     @cached_property
