@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
 from functools import cached_property
-from pathlib import Path
 from typing import Sequence
 
 from OTAnalytics.adapter_visualization.color_provider import (
@@ -48,7 +47,6 @@ from OTAnalytics.application.project_location import (
 from OTAnalytics.application.resources.resource_manager import ResourceManager
 from OTAnalytics.application.run_configuration import (
     RunConfiguration,
-    RunConfigurationError,
 )
 from OTAnalytics.application.state import (
     ActionState,
@@ -203,10 +201,6 @@ from OTAnalytics.application.use_cases.track_statistics_export import (
     ExportTrackStatistics,
     TrackStatisticsExporterFactory,
 )
-from OTAnalytics.application.use_cases.update_count_plots import (
-    CountPlotSaver,
-    CountPlotsUpdater,
-)
 from OTAnalytics.application.use_cases.update_project import ProjectUpdater
 from OTAnalytics.application.use_cases.video_repository import (
     AddAllVideos,
@@ -311,14 +305,6 @@ from OTAnalytics.plugin_track_export.csv.track_dataset_writer import (
     create_default_track_dataset_csv_writer,
 )
 from OTAnalytics.plugin_ui.intersection_repository import PythonIntersectionRepository
-from OTAnalytics.plugin_ui.visualization.counts.counts_plotter import (
-    ClassByFlowCountPlotter,
-    CountPlotter,
-    FlowByClassCountPlotter,
-    MatplotlibCountBarPlotStyler,
-    MatplotlibCountLinePlotStyler,
-    MultipleCountPlotters,
-)
 from OTAnalytics.plugin_ui.visualization.visualization import VisualizationBuilder
 from OTAnalytics.plugin_video_processing.video_reader import PyAvVideoReader
 
@@ -1224,59 +1210,6 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.get_sections_by_id,
             self.get_all_assignments,
             SimpleTaggerFactory(),
-        )
-
-    @cached_property
-    def update_count_plots(self) -> CountPlotsUpdater:
-        return CountPlotsUpdater(self.track_view_state, self.count_plotter)
-
-    @cached_property
-    def save_count_plots(self) -> CountPlotSaver:
-        try:
-            save_dir = self.run_config.save_dir
-        except RunConfigurationError:
-            save_dir = Path.cwd()
-
-        return CountPlotSaver(path=save_dir / "results")
-
-    @cached_property
-    def count_plotter(self) -> CountPlotter:
-        return MultipleCountPlotters(
-            self.traffic_counting,
-            plotters=[
-                FlowByClassCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountLinePlotStyler(legend=True),
-                ),
-                ClassByFlowCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountLinePlotStyler(legend=True),
-                ),
-                FlowByClassCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountBarPlotStyler(
-                        legend=True, time_interval_min=5
-                    ),
-                ),
-                ClassByFlowCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountBarPlotStyler(
-                        legend=True, ascending_trace_sum=True, time_interval_min=5
-                    ),
-                ),
-            ],
         )
 
 

@@ -1,5 +1,3 @@
-import re
-import unicodedata
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from collections.abc import Callable
@@ -7,8 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
-
-from PIL.Image import Image
 
 from OTAnalytics.application.analysis.road_user_assignment import (
     EventPair,
@@ -1152,49 +1148,3 @@ class ExportTrafficCounting(ExportCounts):
             Iterable[ExportFormat]: supported export formats
         """
         return self._exporter_factory.get_supported_formats()
-
-
-@dataclass(frozen=True)
-class CountImage:
-    """
-    Represents an image with a counts plot.
-    """
-
-    image: Image
-    width: int
-    height: int
-    name: str
-    timestamp: datetime
-
-    def save(self, save_dir: Path) -> None:
-        time = self.timestamp.strftime(DATETIME_FORMAT)
-
-        save_dir.mkdir(parents=True, exist_ok=True)
-
-        self.image.save(save_dir / f"counts_plot_{self.safe_filename()}_{time}.png")
-
-    def safe_filename(self, max_length: int = 255, replacement: str = "_") -> str:
-        """Create a string from the image name that can be used as the filename.
-
-        Use ascii only and replace illegal characters (/:*?"<>|),
-        whitespaces and linebreaks.
-        Remove sequences of replacement char and truncate to max_length.
-
-        Args:
-            max_length (int, optional): length for truncating the resulting file name.
-                Defaults to 255.
-            replacement (str, optional): character to replace illegal characters
-                in image name. Defaults to "_".
-
-        Returns:
-            str: string safe to use as filename
-        """
-        safe = (
-            unicodedata.normalize("NFKD", self.name).encode("ascii", "ignore").decode()
-        )
-        safe = re.sub(r'[<>:"/\\|?*\n\r\t]', replacement, safe)
-        safe = re.sub(r"\s+", replacement, safe)
-        safe = re.sub(rf"{re.escape(replacement)}+", replacement, safe)
-        safe = safe.strip(replacement)
-        # Truncate to max length (preserving file extension if needed)
-        return safe[:max_length]

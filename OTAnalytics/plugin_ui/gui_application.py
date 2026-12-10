@@ -148,9 +148,6 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
         for group in layer_groups:
             group.register(self.track_image_updater.notify_layers)
 
-        # configure observers for count plot saver
-        self.track_view_state.count_plots.register(self.save_count_plots.save)
-
         # configure assignment repository update on flow and event changes
         self.event_repository.register_observer(
             self.remove_assignments_of_removed_events
@@ -235,7 +232,6 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
             self.number_of_tracks_assigned_to_each_flow,
             self.export_track_statistics,
             self.get_current_remark,
-            self.update_count_plots,
             self.current_key_prefix,
             self.current_static_analysis_config_state,
             self.add_video_files,

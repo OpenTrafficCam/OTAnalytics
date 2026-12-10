@@ -7,7 +7,6 @@ from pathlib import Path
 from threading import Lock
 from typing import Generic, Optional
 
-from OTAnalytics.application.analysis.traffic_counting import CountImage
 from OTAnalytics.application.analysis.traffic_counting_specification import (
     CountingEvent,
 )
@@ -250,9 +249,6 @@ class TrackViewState:
         ](default=[])
         self.skip_time = ObservableProperty[SkipTime](DEFAULT_SKIP_TIME)
 
-        self.count_plots = ObservableProperty[list[CountImage]](default=[])
-        self.count_data = ObservableProperty[list](default=[])
-
     def reset(self) -> None:
         """Reset to default settings."""
         self.selected_videos.set([])
@@ -263,8 +259,6 @@ class TrackViewState:
         self.filter_date_active.set(DEFAULT_FILTER_DATE_ACTIVE)
         self.track_offset.set(DEFAULT_TRACK_OFFSET)
         self.skip_time.set(DEFAULT_SKIP_TIME)
-
-        self.count_plots.set([])
 
 
 class LiveImage:
