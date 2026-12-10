@@ -29,7 +29,7 @@ from OTAnalytics.domain.track import TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     IncompatibleGeoreferenceMetadataError,
 )
-from OTAnalytics.domain.track_repository import TrackRepository
+from OTAnalytics.domain.track_repository import TrackFileRepository, TrackRepository
 from OTAnalytics.domain.video import Video
 from OTAnalytics.plugin_datastore.polars_track_store import (
     POLARS_TRACK_GEOMETRY_FACTORY,
@@ -96,6 +96,28 @@ class TestLoadTrackFile:
             call(classes),
             call(classes),
         ]
+
+    def test_track_files_are_known_when_track_observers_are_notified(self) -> None:
+        """Observers of the tracks, like the track file list in the ui, read the
+        track files when they are notified."""
+        given = setup(
+            track_ids=[TrackId("1")],
+            video_files=[Path("video1.mp4")],
+            track_files=[some_file],
+            existing_track_files=[],
+            classes={"class1"},
+        )
+        track_file_repository = TrackFileRepository()
+        given.track_file_repository = Mock(wraps=track_file_repository)
+        files_seen_by_track_observers: list[set[Path]] = []
+        given.track_repository.add_all.side_effect = lambda tracks: (
+            files_seen_by_track_observers.append(track_file_repository.get_all())
+        )
+        target = create_target(given)
+
+        target([some_file])
+
+        assert files_seen_by_track_observers == [{some_file}]
 
     def test_load_existing_track_file(self) -> None:
         """
