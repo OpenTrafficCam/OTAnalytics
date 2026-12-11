@@ -14,27 +14,12 @@ from OTAnalytics.plugin_datastore.python_track_store import PythonTrackIdSet
 from tests.utils.assertions import assert_equal_track_properties
 from tests.utils.builders.track_dataset_provider import (
     IMPLEMENTATIONS,
-    POLARS,
-    PYTHON,
     TrackDatasetProvider,
 )
 
-"""PolarsTrackDataset returns other track ids when reverting cuts or removing
-tracks by their original ids than the TrackDataset contract describes."""
-CUT_TRACK_IDS_IMPLEMENTATIONS = [
-    PYTHON,
-    pytest.param(
-        POLARS,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="PolarsTrackDataset returns other track ids than specified",
-        ),
-    ),
-]
-
 
 class TestTrackDataset:
-    @pytest.mark.parametrize("implementation", CUT_TRACK_IDS_IMPLEMENTATIONS)
+    @pytest.mark.parametrize("implementation", IMPLEMENTATIONS)
     def test_revert_cuts_for(
         self,
         implementation: str,
@@ -70,7 +55,7 @@ class TestTrackDataset:
             assert_equal_track_properties(actual_uncut_track, uncut_track)
             assert_equal_track_properties(actual_bicycle_track, bicycle_track)
 
-    @pytest.mark.parametrize("implementation", CUT_TRACK_IDS_IMPLEMENTATIONS)
+    @pytest.mark.parametrize("implementation", IMPLEMENTATIONS)
     def test_remove_by_original_ids(
         self,
         implementation: str,

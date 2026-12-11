@@ -1087,14 +1087,20 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         if self._dataset.is_empty():
             return self, EmptyTrackIdSet(), EmptyTrackIdSet()
 
-        ids_to_revert = self._get_existing_track_ids(original_track_ids)
-        if not ids_to_revert:
+        original_id_strings = [unpack(track_id) for track_id in original_track_ids]
+        cut_tracks = self._dataset.filter(
+            pl.col(track.ORIGINAL_TRACK_ID).is_in(original_id_strings)
+            & (pl.col(LEVEL_TRACK_ID) != pl.col(track.ORIGINAL_TRACK_ID))
+        )
+        if cut_tracks.is_empty():
             return self, EmptyTrackIdSet(), EmptyTrackIdSet()
 
+        cut_track_ids = cut_tracks.get_column(LEVEL_TRACK_ID).unique()
+        reverted_ids = cut_tracks.get_column(track.ORIGINAL_TRACK_ID).unique()
+
         # Revert track IDs back to original IDs
-        ids_to_revert_strings = [unpack(track_id) for track_id in ids_to_revert]
         result = self._dataset.with_columns(
-            pl.when(pl.col(LEVEL_TRACK_ID).is_in(ids_to_revert_strings))
+            pl.when(pl.col(LEVEL_TRACK_ID).is_in(cut_track_ids.implode()))
             .then(pl.col(track.ORIGINAL_TRACK_ID))
             .otherwise(pl.col(LEVEL_TRACK_ID))
             .alias(LEVEL_TRACK_ID)
@@ -1108,21 +1114,9 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
                 calculator=self.calculator,
                 georeference_metadata=self._georeference_metadata,
             ),
-            ids_to_revert,
-            ids_to_revert,
+            PolarsTrackIdSet(reverted_ids),
+            PolarsTrackIdSet(cut_track_ids),
         )
-
-    def _get_existing_track_ids(self, track_ids: TrackIdSet) -> TrackIdSet:
-        if self._dataset.is_empty():
-            return EmptyTrackIdSet()
-
-        converted_ids = [unpack(track_id) for track_id in track_ids]
-        existing_ids = (
-            self._dataset.filter(pl.col(track.ORIGINAL_TRACK_ID).is_in(converted_ids))
-            .get_column(LEVEL_TRACK_ID)
-            .unique()
-        )
-        return PolarsTrackIdSet(existing_ids)
 
     def split(self, batches: int) -> Sequence["PolarsTrackDataset"]:
         if batches == 1:
@@ -1183,14 +1177,12 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
     def remove_by_original_ids(
         self, original_ids: TrackIdSet
     ) -> tuple["PolarsTrackDataset", TrackIdSet]:
-        unique_track_ids = self._dataset.get_column(track.ORIGINAL_TRACK_ID).unique()
-        self_ids = PolarsTrackIdSet(unique_track_ids)
-        ids_to_remove = self_ids.intersection(original_ids)
-        filtered_dataset = self._dataset.filter(
-            ~pl.col(track.ORIGINAL_TRACK_ID).is_in(
-                PolarsTrackIdSet(ids_to_remove)._series
-            )
+        original_id_strings = [unpack(track_id) for track_id in original_ids]
+        is_removed = pl.col(track.ORIGINAL_TRACK_ID).is_in(original_id_strings)
+        removed_ids = (
+            self._dataset.filter(is_removed).get_column(LEVEL_TRACK_ID).unique()
         )
+        filtered_dataset = self._dataset.filter(~is_removed)
 
         updated_track_dataset = PolarsTrackDataset(
             dataset=filtered_dataset,
@@ -1199,7 +1191,7 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             georeference_metadata=self._georeference_metadata,
         )
 
-        return updated_track_dataset, ids_to_remove
+        return updated_track_dataset, PolarsTrackIdSet(removed_ids)
 
 
 def create_empty_dataframe() -> pl.DataFrame:
