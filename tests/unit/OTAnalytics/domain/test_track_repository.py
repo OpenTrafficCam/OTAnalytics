@@ -269,6 +269,20 @@ class TestTrackFileRepository:
             TrackFileRepositoryEvent.create_added([mock_file, mock_other_file])
         )
 
+    def test_remove_all(self, mock_file: Mock, mock_other_file: Mock) -> None:
+        unknown_file = Mock(spec=Path)
+        observer = Mock()
+        repository = TrackFileRepository()
+        repository.add_all([mock_file, mock_other_file])
+        repository.register(observer)
+
+        repository.remove_all([mock_file, unknown_file])
+
+        assert repository.get_all() == {mock_other_file}
+        observer.assert_called_once_with(
+            TrackFileRepositoryEvent.create_removed([mock_file])
+        )
+
     def test_clear(self, mock_file: Mock) -> None:
         observer = Mock()
         repository = TrackFileRepository()

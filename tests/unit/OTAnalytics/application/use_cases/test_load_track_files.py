@@ -30,7 +30,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     IncompatibleGeoreferenceMetadataError,
 )
 from OTAnalytics.domain.track_repository import TrackFileRepository, TrackRepository
-from OTAnalytics.domain.video import Video
+from OTAnalytics.domain.video import Video, VideoRepository
 from OTAnalytics.plugin_datastore.polars_track_store import (
     POLARS_TRACK_GEOMETRY_FACTORY,
     PolarsTrackDataset,
@@ -118,6 +118,32 @@ class TestLoadTrackFile:
         target([some_file])
 
         assert files_seen_by_track_observers == [{some_file}]
+
+    def test_failed_track_merge_leaves_no_track_file_or_video(self) -> None:
+        """A file whose tracks could not be added must not count as loaded, or a
+        retry would skip it."""
+        existing_video = create_video(Path("existing.mp4"))
+        given = setup(
+            track_ids=[TrackId("1")],
+            video_files=[Path("video1.mp4")],
+            track_files=[some_file],
+            existing_track_files=[],
+            classes={"class1"},
+        )
+        track_file_repository = TrackFileRepository()
+        track_file_repository.add(other_file)
+        video_repository = VideoRepository()
+        video_repository.add(existing_video)
+        given.track_file_repository = Mock(wraps=track_file_repository)
+        given.video_repository = Mock(wraps=video_repository)
+        given.track_repository.add_all.side_effect = ValueError("merge failed")
+        target = create_target(given)
+
+        with pytest.raises(ValueError):
+            target([some_file])
+
+        assert track_file_repository.get_all() == {other_file}
+        assert video_repository.get_all() == [existing_video]
 
     def test_load_existing_track_file(self) -> None:
         """
@@ -540,6 +566,7 @@ class TestLoadTrackFilesShowsProgress:
             "track_parser.parse_files",
             "videos_metadata.update",
             "video_parser.parse",
+            "video_repository.get",
             "video_repository.add_all",
             "track_repository.add_all",
             "tracks_metadata.update_detection_classes",
@@ -838,6 +865,7 @@ def create_videos(video_files: list[Path]) -> list[Video]:
 def create_video(video_file: Path) -> Video:
     video = Mock()
     video.path = video_file
+    video.get_path.return_value = video_file
     return video
 
 

@@ -300,6 +300,18 @@ class TrackFileRepository:
             self.__add(file)
         self._subject.notify(TrackFileRepositoryEvent.create_added(files))
 
+    def remove_all(self, files: Iterable[Path]) -> None:
+        """Remove the given files from the repository and notify only once.
+
+        Files that are not in the repository are ignored.
+
+        Args:
+            files (Iterable[Path]): the files to be removed.
+        """
+        removed_files = [file for file in files if file in self._files]
+        self._files.difference_update(removed_files)
+        self._subject.notify(TrackFileRepositoryEvent.create_removed(removed_files))
+
     def get_all(self) -> set[Path]:
         """
         Retrieve all track files.
