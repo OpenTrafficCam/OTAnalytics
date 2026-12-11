@@ -15,6 +15,9 @@ from OTAnalytics.application.use_cases.export_events import (
     EventListExporter,
 )
 from OTAnalytics.domain.event import Event
+from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
+from OTAnalytics.domain.section import LineSection, Section, SectionId
+from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_prototypes.eventlist_exporter.eventlist_exporter import (
     EVENTS_SHEET,
     SECTIONS_SHEET,
@@ -179,3 +182,33 @@ class TestEventListExcelExporter:
         assert len(rows) == 4
         frame_number = header.index(event_list.FRAME_NUMBER)
         assert [row[frame_number] for row in rows[1:]] == [1, 2, 1]
+
+    def test_sections_sheet_keeps_the_type_of_each_value(self, tmp_path: Path) -> None:
+        """A column with numbers and text keeps the numbers numeric, like pandas."""
+        sections = [
+            create_section("1", plugin_data={"signal": 7}),
+            create_section("2", plugin_data={"signal": "manual"}),
+        ]
+
+        actual = EventListExcelExporter().export(
+            create_events(1),
+            sections,
+            EventExportSpecification(tmp_path, "events", OVERWRITE),
+        )
+
+        sheet = load_workbook(actual)[SECTIONS_SHEET]
+        rows = list(sheet.iter_rows(values_only=True))
+        signal = rows[0].index("plugin_data_signal")
+        assert [row[signal] for row in rows[1:]] == [7, "manual"]
+
+
+def create_section(section_id: str, plugin_data: dict) -> Section:
+    return LineSection(
+        id=SectionId(section_id),
+        name=section_id,
+        relative_offset_coordinates={
+            EventType.SECTION_ENTER: RelativeOffsetCoordinate(0, 0)
+        },
+        plugin_data=plugin_data,
+        coordinates=[Coordinate(0, 0), Coordinate(1, 1)],
+    )

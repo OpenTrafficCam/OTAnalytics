@@ -246,14 +246,37 @@ class SectionsDataFrameBuilder:
         self._df = self._convert_to_dataframe(sections)
 
     def _convert_to_dataframe(self, sections: Iterable[Section]) -> pl.DataFrame:
-        sections_list_of_dicts = [section.to_dict() for section in self._sections]
+        rows = [_flatten(section.to_dict()) for section in self._sections]
+        inferred = pl.DataFrame(rows, infer_schema_length=None)
+        mixed = _mixed_text_columns(inferred, rows)
+        if not mixed:
+            return inferred
         return pl.DataFrame(
-            [_flatten(section) for section in sections_list_of_dicts],
+            rows,
             infer_schema_length=None,
+            schema_overrides={column: pl.Object for column in mixed},
         )
 
     def build(self) -> pl.DataFrame:
         return self._df
+
+
+def _mixed_text_columns(inferred: pl.DataFrame, rows: list[dict]) -> list[str]:
+    """Columns that polars turned into text although they hold other values, too.
+
+    polars converts a column with e.g. numbers and text into a text column. Such
+    columns are kept as Python objects instead, so that each value keeps its type
+    in the export, e.g. a number stays a number cell in Excel.
+    """
+    return [
+        column
+        for column, dtype in inferred.schema.items()
+        if dtype == pl.String
+        and any(
+            (value := row.get(column)) is not None and not isinstance(value, str)
+            for row in rows
+        )
+    ]
 
 
 def _flatten(data: dict, prefix: str = "", separator: str = "_") -> dict:
