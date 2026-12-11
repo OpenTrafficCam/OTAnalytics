@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from unittest.mock import Mock, call, patch
@@ -39,7 +40,9 @@ from OTAnalytics.plugin_datastore.polars_track_store import (
     PolarsTrackDataset,
     PolarsTrackSegmentDataset,
     _convert_tracks,
+    concat_track_dataframes,
     create_empty_dataframe,
+    drop_row_id,
 )
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
@@ -1956,3 +1959,70 @@ class TestHostnameOfEvents:
 
         with pytest.raises(ImproperFormattedFilename, match="Hostname is missing"):
             target.area_events([_area()], RelativeOffsetCoordinate(0, 0))
+
+
+def _track_frame(track_id: str, geo_columns: list[str]) -> pl.DataFrame:
+    """A classified single-track DataFrame with the given geo columns."""
+    frame = drop_row_id(
+        _build_segment_dataset(
+            PolarsTrackGeometryDataset.from_track_dataset, include_geo=True
+        ).get_data()
+    ).with_columns(
+        pl.lit(track_id).alias(track.TRACK_ID),
+        pl.lit(track_id).alias(track.ORIGINAL_TRACK_ID),
+    )
+    return frame.drop([c for c in GEO_COLUMNS if c not in geo_columns])
+
+
+def _merge_in_batch(first: pl.DataFrame, second: pl.DataFrame) -> pl.DataFrame:
+    return concat_track_dataframes([first, second])
+
+
+def _merge_by_append(first: pl.DataFrame, second: pl.DataFrame) -> pl.DataFrame:
+    factory = PolarsTrackGeometryDataset.from_track_dataset
+    return (
+        PolarsTrackDataset.from_dataframe(first, factory)
+        .add_all(PolarsTrackDataset.from_dataframe(second, factory))
+        .get_data()
+    )
+
+
+class TestTrackSchemaNormalization:
+    """Batch loads and appends merge track DataFrames with the same schema policy:
+    each geo column is kept if any side has it, and filled with nulls elsewhere."""
+
+    @pytest.mark.parametrize(
+        "merge",
+        [
+            pytest.param(_merge_in_batch, id="batch"),
+            pytest.param(_merge_by_append, id="append"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "first_geo, second_geo, expected_geo",
+        [
+            pytest.param([], [], [], id="no-geo"),
+            pytest.param(GEO_COLUMNS, GEO_COLUMNS, GEO_COLUMNS, id="both-geo"),
+            pytest.param([], GEO_COLUMNS, GEO_COLUMNS, id="geo-on-one-side"),
+            pytest.param([], [track.GEO_X], [track.GEO_X], id="lone-geo-x"),
+        ],
+    )
+    def test_merge_keeps_every_geo_column_of_any_side(
+        self,
+        merge: Callable[[pl.DataFrame, pl.DataFrame], pl.DataFrame],
+        first_geo: list[str],
+        second_geo: list[str],
+        expected_geo: list[str],
+    ) -> None:
+        first = _track_frame("1", first_geo)
+        second = _track_frame("2", second_geo)
+
+        merged = drop_row_id(merge(first, second))
+
+        assert set(merged.columns) == set(COLUMNS + expected_geo)
+        for column in expected_geo:
+            values = merged.filter(pl.col(track.TRACK_ID) == "2")[column].to_list()
+            assert values == second[column].to_list()
+            if column not in first_geo:
+                first_values = merged.filter(pl.col(track.TRACK_ID) == "1")[column]
+                assert first_values.is_null().all()

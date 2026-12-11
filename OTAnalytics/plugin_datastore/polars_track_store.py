@@ -297,10 +297,11 @@ def drop_row_id(df: pl.DataFrame) -> pl.DataFrame:
 def concat_track_dataframes(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
     """Concatenate the detections of several DataFrames into one.
 
-    Keeps only the track columns, in a common order. The geo columns are kept if
-    any DataFrame has them, and filled with nulls where they are missing. Empty
-    DataFrames are skipped: they may lack columns, e.g. the file of a quiet
-    recording.
+    This is the one schema policy for merging track DataFrames, used by batch
+    loads and appends alike. Keeps only the track columns, in a common order. Each
+    geo column is kept if any DataFrame has it, and filled with nulls where it is
+    missing. Empty DataFrames are skipped: they may lack columns, e.g. the file of a
+    quiet recording.
 
     Args:
         frames (Sequence[pl.DataFrame]): detections.
@@ -312,19 +313,22 @@ def concat_track_dataframes(frames: Sequence[pl.DataFrame]) -> pl.DataFrame:
     frames = [frame for frame in frames if not frame.is_empty()]
     if not frames:
         return drop_row_id(create_empty_dataframe())
-    any_has_geo = any(
-        all(column in frame.columns for column in GEO_COLUMNS) for frame in frames
-    )
-    columns = COLUMNS + GEO_COLUMNS if any_has_geo else COLUMNS
+    geo_columns = [
+        column
+        for column in GEO_COLUMNS
+        if any(column in frame.columns for frame in frames)
+    ]
+    columns = COLUMNS + geo_columns
 
     def prepare(frame: pl.DataFrame) -> pl.DataFrame:
-        frame = drop_row_id(frame)
-        if any_has_geo:
-            missing = [column for column in GEO_COLUMNS if column not in frame.columns]
-            frame = frame.with_columns(
+        missing = [column for column in geo_columns if column not in frame.columns]
+        return (
+            drop_row_id(frame)
+            .with_columns(
                 pl.lit(None, dtype=pl.Float64).alias(column) for column in missing
             )
-        return frame.select(columns)
+            .select(columns)
+        )
 
     return pl.concat([prepare(frame) for frame in frames])
 
@@ -571,30 +575,8 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
             new_tracks, self.calculator
         )
 
-        # Get all tracks (existing + new) and assign classification.
-        # Null-pad geo columns when either side carries them.
-        geo_cols = [
-            c
-            for c in GEO_COLUMNS
-            if c in self._dataset.columns or c in new_tracks_with_classification.columns
-        ]
-        existing_df = drop_row_id(self._dataset)
-        incoming_df = drop_row_id(new_tracks_with_classification)
-        for col in geo_cols:
-            if col not in existing_df.columns:
-                existing_df = existing_df.with_columns(
-                    pl.lit(None, dtype=pl.Float64).alias(col)
-                )
-            if col not in incoming_df.columns:
-                incoming_df = incoming_df.with_columns(
-                    pl.lit(None, dtype=pl.Float64).alias(col)
-                )
-        selected_columns = COLUMNS + geo_cols
-        combined_tracks = pl.concat(
-            [
-                existing_df.select(selected_columns),
-                incoming_df.select(selected_columns),
-            ]
+        combined_tracks = concat_track_dataframes(
+            [self._dataset, new_tracks_with_classification]
         ).sort(INDEX_NAMES)
 
         # Re-assign track classification to the combined dataset
