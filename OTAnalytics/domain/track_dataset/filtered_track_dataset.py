@@ -2,8 +2,9 @@ from abc import abstractmethod
 from datetime import datetime
 from typing import Iterator, Optional
 
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
-from OTAnalytics.domain.section import Section, SectionId
+from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
     IntersectionPointsDataset,
@@ -60,13 +61,16 @@ class FilteredTrackDataset(TrackDataset):
     ) -> IntersectionPointsDataset:
         return self._filter().intersection_points(sections, offset)
 
-    def contained_by_sections(
+    def area_events(
         self, sections: list[Section], offset: RelativeOffsetCoordinate
-    ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:
-        return self._filter().contained_by_sections(sections, offset)
+    ) -> EventDataset:
+        return self._filter().area_events(sections, offset)
 
     def filter_by_min_detection_length(self, length: int) -> TrackDataset:
         return self._filter().filter_by_min_detection_length(length)
+
+    def scene_events(self) -> EventDataset:
+        return self._filter().scene_events()
 
     def get_first_segments(self) -> TrackSegmentDataset:
         return self._filter().get_first_segments()
@@ -82,6 +86,14 @@ class FilteredTrackDataset(TrackDataset):
 
     def track_ids_ending_before(self, date: datetime) -> TrackIdSet:
         return self._filter().track_ids_ending_before(date)
+
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        return self._filter().track_ids_overlapping(start, end, track_ids)
 
 
 class FilterByClassTrackDataset(FilteredTrackDataset):

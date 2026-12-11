@@ -157,11 +157,11 @@ def _write_speeds(
         f"_{stats.config.interval_minutes}{DEFAULT_COUNT_INTERVAL_TIME_UNIT}.csv"
     )
     dataframe = tag_values_to_dataframe(values)
-    if dataframe.empty:
+    if dataframe.is_empty():
         logger().info(f"No speeds to write to {path}.")
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
-    dataframe.to_csv(path, index=False)
+    dataframe.write_csv(path)
     return path
 
 

@@ -1,13 +1,15 @@
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
-from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
+from typing import Any, Iterable, Iterator, Optional, Sequence
 
 from more_itertools import batched
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain.common import DataclassValidation
+from OTAnalytics.domain.event import EventDataset
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track import (
@@ -45,6 +47,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
     TrackSegmentDataset,
     contains_true,
+    overlaps_window,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_intersect.shapely.mapping import ShapelyMapper
@@ -402,6 +405,8 @@ def build_track(
     return track_builder.build()
 
 
+# TODO: Remove this class. It is not used by the application and does not
+#  support creating events since events are stored in a PolarsEventDataset.
 class PythonTrackDataset(TrackDataset):
     """Pure Python implementation of a TrackDataset."""
 
@@ -602,6 +607,20 @@ class PythonTrackDataset(TrackDataset):
             if track.last_detection.occurrence < date
         )
 
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        candidates = self._tracks.keys() if track_ids is None else track_ids
+        return PythonTrackIdSet(
+            track_id
+            for track_id in candidates
+            if (track := self._tracks.get(track_id))
+            and overlaps_window(track, start, end)
+        )
+
     def as_list(self) -> list[Track]:
         return list(self._tracks.values())
 
@@ -709,6 +728,14 @@ class PythonTrackDataset(TrackDataset):
         for offset in offsets:
             if offset not in self._geometry_datasets.keys():
                 self._geometry_datasets[offset] = self._get_geometry_dataset_for(offset)
+
+    def scene_events(self) -> EventDataset:
+        raise NotImplementedError
+
+    def area_events(
+        self, sections: list[Section], offset: RelativeOffsetCoordinate
+    ) -> EventDataset:
+        raise NotImplementedError
 
     def get_first_segments(self) -> TrackSegmentDataset:
         segments = [self.__create_first_segment(track) for track in self.as_list()]

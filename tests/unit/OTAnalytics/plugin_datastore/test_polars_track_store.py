@@ -1,21 +1,33 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import polars as pl
 import pytest
 
 from OTAnalytics.domain import track
-from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
+from OTAnalytics.domain.event import ImproperFormattedFilename
+from OTAnalytics.domain.geometry import (
+    Coordinate,
+    DirectionVector2D,
+    RelativeOffsetCoordinate,
+)
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
-from OTAnalytics.domain.section import LineSection, Section, SectionId
+from OTAnalytics.domain.section import Area, LineSection, Section, SectionId
 from OTAnalytics.domain.track import Track, TrackId
 from OTAnalytics.domain.track_dataset.track_dataset import (
+    END_FRAME,
     END_GEO_X,
     END_GEO_Y,
+    END_X,
+    START_FRAME,
     START_GEO_X,
     START_GEO_Y,
+    START_X,
     IncompatibleGeoreferenceMetadataError,
+    TrackDataset,
+    TrackSegmentDataset,
 )
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
@@ -24,10 +36,13 @@ from OTAnalytics.plugin_datastore.polars_track_store import (
     GEO_COLUMNS,
     POLARS_TRACK_GEOMETRY_FACTORY,
     PolarsDetection,
+    PolarsTrackClassificationCalculator,
     PolarsTrackDataset,
     PolarsTrackSegmentDataset,
     _convert_tracks,
+    concat_track_dataframes,
     create_empty_dataframe,
+    drop_row_id,
 )
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
@@ -55,95 +70,6 @@ def create_line_section(
     section.get_offset.return_value = RelativeOffsetCoordinate(0.0, 0.0)
     section.id = SectionId(section_id)
     return section
-
-
-@dataclass
-class ContainedBySectionTestCase:
-    tracks: list[Track]
-    sections: list[Section]
-    expected_result: dict[TrackId, list[tuple[SectionId, list[bool]]]]
-
-
-@pytest.fixture
-def contained_by_section_test_case(
-    straight_track: Track, complex_track: Track, closed_track: Track
-) -> ContainedBySectionTestCase:
-    # Straight track starts outside section
-    first_section = create_line_section(
-        "1", [(1.5, 0.5), (1.5, 1.5), (2.5, 1.5), (2.5, 0.5), (1.5, 0.5)]
-    )
-    # Straight track starts inside section
-    second_section = create_line_section(
-        "2", [(0.5, 0.5), (0.5, 1.5), (1.5, 1.5), (1.5, 0.5), (0.5, 0.5)]
-    )
-    # Straight track is inside section
-    third_section = create_line_section(
-        "3", [(0.0, 0.0), (0.0, 2.0), (4.0, 2.0), (4.0, 0.0), (0.0, 0.0)]
-    )
-    # Straight track starts outside stays inside section
-    fourth_section = create_line_section(
-        "4", [(1.5, 0.5), (1.5, 1.5), (4.0, 1.5), (4.0, 0.5), (1.5, 0.5)]
-    )
-    # Complex track starts outside section with multiple intersections
-    fifth_section = create_line_section(
-        "5",
-        [(1.5, 0.5), (1.5, 2.5), (2.5, 2.5), (2.5, 0.5), (1.5, 0.5)],
-    )
-    # Complex track starts inside section with multiple intersections
-    sixth_section = create_line_section(
-        "6", [(0.5, 0.5), (0.5, 2.5), (1.5, 2.5), (1.5, 0.5), (0.5, 0.5)]
-    )
-    # Closed track
-    seventh_section = create_line_section(
-        "7", [(1.5, 0.5), (1.5, 2.0), (2.5, 2.0), (2.5, 0.5), (1.5, 0.5)]
-    )
-    # Not contained track
-    eighth_section = create_line_section(
-        "not-contained", [(3.0, 1.0), (3.0, 2.0), (4.0, 2.0), (4.0, 1.0), (3.0, 1.0)]
-    )
-    expected = {
-        straight_track.id: [
-            (first_section.id, [False, True, False]),
-            (second_section.id, [True, False, False]),
-            (third_section.id, [True, True, True]),
-            (fourth_section.id, [False, True, True]),
-            (fifth_section.id, [False, True, False]),
-            (sixth_section.id, [True, False, False]),
-            (seventh_section.id, [False, True, False]),
-        ],
-        complex_track.id: [
-            (first_section.id, [False, True, False, False, False, False]),
-            (second_section.id, [True, False, False, False, False, False]),
-            (third_section.id, [True, True, True, True, False, False]),
-            (fourth_section.id, [False, True, False, False, False, False]),
-            (fifth_section.id, [False, True, True, False, False, True]),
-            (sixth_section.id, [True, False, False, True, True, False]),
-            (seventh_section.id, [False, True, True, False, False, False]),
-        ],
-        closed_track.id: [
-            (first_section.id, [False, True, False, False, False]),
-            (second_section.id, [True, False, False, False, True]),
-            (third_section.id, [True, True, False, False, True]),
-            (fourth_section.id, [False, True, False, False, False]),
-            (fifth_section.id, [False, True, True, False, False]),
-            (sixth_section.id, [True, False, False, True, True]),
-            (seventh_section.id, [False, True, False, False, False]),
-        ],
-    }
-    return ContainedBySectionTestCase(
-        [straight_track, complex_track, closed_track],
-        [
-            first_section,
-            second_section,
-            third_section,
-            fourth_section,
-            fifth_section,
-            sixth_section,
-            seventh_section,
-            eighth_section,
-        ],
-        expected,
-    )
 
 
 class TestPolarsDetection:
@@ -182,8 +108,8 @@ class TestPolarsDetection:
 class TestPolarsTrack:
     def test_properties(self) -> None:
         track = self.create_python_track()
-        pandas_track = self.create_polars_track(track)
-        assert_equal_track_properties(pandas_track, track)
+        polars_track = self.create_polars_track(track)
+        assert_equal_track_properties(polars_track, track)
 
     def create_python_track(self) -> Track:
         builder = TrackBuilder().add_track_id("1")
@@ -583,6 +509,27 @@ class TestPolarsTrackDataset:
         dataset = PolarsTrackDataset(track_geometry_factory)
         assert dataset.classifications == frozenset()
 
+    def test_metadata_properties_do_not_count_tracks(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        """Counting the distinct track ids is costly, checking for rows is not."""
+        dataset = PolarsTrackDataset.from_list([car_track], track_geometry_factory)
+        empty = PolarsTrackDataset(track_geometry_factory)
+
+        with patch.object(
+            PolarsTrackDataset,
+            "__len__",
+            side_effect=AssertionError("must not count the tracks"),
+        ):
+            assert dataset.first_occurrence == car_track.first_detection.occurrence
+            assert dataset.last_occurrence == car_track.last_detection.occurrence
+            assert dataset.classifications == frozenset({car_track.classification})
+            assert empty.first_occurrence is None
+            assert empty.last_occurrence is None
+            assert empty.classifications == frozenset()
+
     def test_track_ids(
         self,
         track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
@@ -623,25 +570,6 @@ class TestPolarsTrackDataset:
         assert result is not None
         assert result.id == track.id
         assert len(result.detections) == 1
-
-    def test_contained_by_sections(
-        self,
-        contained_by_section_test_case: ContainedBySectionTestCase,
-    ) -> None:
-        unused_offset = RelativeOffsetCoordinate(0, 0)
-        track_dataset = PolarsTrackDataset.from_list(
-            contained_by_section_test_case.tracks,
-            PolarsTrackGeometryDataset.from_track_dataset,
-        )
-        result = track_dataset.contained_by_sections(
-            contained_by_section_test_case.sections, unused_offset
-        )
-        expected_result = contained_by_section_test_case.expected_result
-        for track_id in expected_result:
-            result_data = result[track_id]
-            expected_data = expected_result[track_id]
-            assert result_data == expected_data
-        assert result == expected_result
 
     def test_cut_with_section_no_null_track_ids_with_single_detection(
         self,
@@ -686,6 +614,18 @@ def test_convert_tracks() -> None:
     assert len(result) == 2  # 2 detections
     assert track.TRACK_ID in result.columns
     assert track.OCCURRENCE in result.columns
+
+
+def test_convert_tracks_keeps_geo_coordinates() -> None:
+    builder = TrackBuilder().add_track_id("1")
+    builder.geo_x, builder.geo_y = 1.0, 2.0
+    builder.append_detection()
+    builder.append_detection()
+
+    result = _convert_tracks([builder.build_track()])
+
+    assert result[track.GEO_X].to_list() == [1.0, 1.0]
+    assert result[track.GEO_Y].to_list() == [2.0, 2.0]
 
 
 def test_create_empty_dataframe() -> None:
@@ -814,6 +754,21 @@ class TestPolarsTrackDatasetGeoreferenceMetadata:
             batch.georeference_metadata == SAMPLE_GEOREFERENCE_METADATA
             for batch in batches
         )
+
+    def test_split_into_one_batch_returns_dataset_itself(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+        pedestrian_track: Track,
+    ) -> None:
+        dataset = PolarsTrackDataset.from_list(
+            [car_track, pedestrian_track], track_geometry_factory
+        )
+
+        batches = dataset.split(1)
+
+        assert len(batches) == 1
+        assert batches[0] is dataset
 
     def test_remove_preserves_georeference_metadata(
         self,
@@ -960,6 +915,69 @@ ALTERNATE_GEOREFERENCE_METADATA = GeoreferenceMetadata(
     padding=20,
     crs="EPSG:25833",
 )
+
+
+class OtherClassificationCalculator(PolarsTrackClassificationCalculator):
+    """Classifies every track by its first detection."""
+
+    def calculate(self, detections: pl.DataFrame) -> pl.DataFrame:
+        return (
+            detections.group_by(track.TRACK_ID)
+            .agg(pl.col(track.CLASSIFICATION).first())
+            .rename({track.CLASSIFICATION: track.TRACK_CLASSIFICATION})
+        )
+
+
+class TestPolarsTrackDatasetAddAllToEmpty:
+    def test_add_dataset_built_alike_reuses_it(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        """A parsed dataset is sorted and classified already, rebuilding it is waste."""
+        empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
+        incoming = PolarsTrackDataset.from_list([car_track], track_geometry_factory)
+
+        result = empty.add_all(incoming)
+
+        assert result is incoming
+
+    def test_add_dataset_of_other_geometry_factory_rebuilds_it(
+        self, car_track: Track
+    ) -> None:
+        def track_geometry_factory(
+            dataset: TrackDataset, offset: RelativeOffsetCoordinate
+        ) -> PolarsTrackGeometryDataset:
+            return PolarsTrackGeometryDataset.from_track_dataset(dataset, offset)
+
+        empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
+        incoming = PolarsTrackDataset.from_list(
+            [car_track], PolarsTrackGeometryDataset.from_track_dataset
+        )
+
+        result = empty.add_all(incoming)
+
+        assert result is not incoming
+        assert result.track_geometry_factory == track_geometry_factory
+        assert result.get_data().equals(incoming.get_data())
+
+    def test_add_dataset_of_other_calculator_rebuilds_it(
+        self,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        car_track: Track,
+    ) -> None:
+        empty = PolarsTrackDataset(track_geometry_factory=track_geometry_factory)
+        built = PolarsTrackDataset.from_list([car_track], track_geometry_factory)
+        incoming = PolarsTrackDataset(
+            track_geometry_factory,
+            built.get_data(),
+            calculator=OtherClassificationCalculator(),
+        )
+
+        result = empty.add_all(incoming)
+
+        assert result is not incoming
+        assert len(result) == 1
 
 
 class TestPolarsTrackDatasetAddAllGeoreferenceValidation:
@@ -1154,6 +1172,7 @@ class TestPolarsTrackDatasetAddAllGeoNullPadding:
 GEO_X_VALUES = [449250.0, 449260.0, 449270.0]
 GEO_Y_VALUES = [5855000.0, 5855010.0, 5855020.0]
 VIDEO_NAME_VALUE = "myhostname_something.mp4"
+VIDEO_NAME_WITHOUT_HOSTNAME = "nohostname.mp4"
 INPUT_FILE_VALUE = "myhostname_something.ottrk"
 
 
@@ -1278,6 +1297,403 @@ class TestGetSegmentsPreservesGeoColumns:
 
         assert START_GEO_X not in rows[0]
         assert START_GEO_Y not in rows[0]
+
+
+def _build_unsorted_segment_dataset(
+    track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+) -> PolarsTrackDataset:
+    """Build a PolarsTrackDataset whose detections are not sorted.
+
+    Tracks "1" and "2" have four detections each, track "3" has a single
+    detection. The x coordinate encodes the track id and the frame.
+
+    Args:
+        track_geometry_factory: Factory used to construct the dataset.
+
+    Returns:
+        A PolarsTrackDataset with the detections in shuffled order.
+    """
+    detections = [("2", 3), ("1", 4), ("3", 1), ("1", 1), ("2", 1), ("1", 3)]
+    detections += [("2", 4), ("1", 2), ("2", 2)]
+    size = len(detections)
+    data: dict = {
+        track.TRACK_ID: [track_id for track_id, _ in detections],
+        track.TRACK_CLASSIFICATION: ["car"] * size,
+        track.CLASSIFICATION: ["car"] * size,
+        track.CONFIDENCE: [0.9] * size,
+        track.X: [int(track_id) * 100.0 + frame for track_id, frame in detections],
+        track.Y: [5.0] * size,
+        track.W: [5.0] * size,
+        track.H: [5.0] * size,
+        track.FRAME: [frame for _, frame in detections],
+        track.OCCURRENCE: [
+            datetime(2022, 1, 1, 0, 0, frame, tzinfo=timezone.utc)
+            for _, frame in detections
+        ],
+        track.INTERPOLATED_DETECTION: [False] * size,
+        track.VIDEO_NAME: [VIDEO_NAME_VALUE] * size,
+        track.INPUT_FILE: [INPUT_FILE_VALUE] * size,
+        track.ORIGINAL_TRACK_ID: [track_id for track_id, _ in detections],
+        ottrk_dataformat.FIRST: [frame == 1 for _, frame in detections],
+        ottrk_dataformat.FINISHED: [frame == 4 for _, frame in detections],
+    }
+    return PolarsTrackDataset.from_dataframe(pl.DataFrame(data), track_geometry_factory)
+
+
+def _segment_frames(segments: TrackSegmentDataset) -> list[tuple]:
+    rows: list[dict] = []
+    segments.apply(rows.append)
+    return [
+        (
+            row[track.TRACK_ID],
+            row[START_FRAME],
+            row[START_X],
+            row[END_FRAME],
+            row[END_X],
+        )
+        for row in rows
+    ]
+
+
+class TestGetSegmentsOfUnsortedDetections:
+    def test_first_segments_span_the_first_two_detections_of_each_track(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_unsorted_segment_dataset(track_geometry_factory)
+
+        actual = target.get_first_segments()
+
+        assert _segment_frames(actual) == [
+            ("1", 1, 101.0, 2, 102.0),
+            ("2", 1, 201.0, 2, 202.0),
+        ]
+
+    def test_last_segments_span_the_last_two_detections_of_each_track(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_unsorted_segment_dataset(track_geometry_factory)
+
+        actual = target.get_last_segments()
+
+        assert _segment_frames(actual) == [
+            ("1", 3, 103.0, 4, 104.0),
+            ("2", 3, 203.0, 4, 204.0),
+        ]
+
+
+class TestSceneEvents:
+    def test_scene_events_of_each_track(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_unsorted_segment_dataset(track_geometry_factory)
+
+        actual = list(target.scene_events())
+
+        assert [
+            (
+                e.road_user_id,
+                e.event_type,
+                e.frame_number,
+                e.event_coordinate.x,
+                e.direction_vector,
+                e.section_id,
+                e.hostname,
+            )
+            for e in actual
+        ] == [
+            (
+                "1",
+                EventType.ENTER_SCENE,
+                1,
+                101.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+            (
+                "2",
+                EventType.ENTER_SCENE,
+                1,
+                201.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+            (
+                "1",
+                EventType.LEAVE_SCENE,
+                4,
+                104.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+            (
+                "2",
+                EventType.LEAVE_SCENE,
+                4,
+                204.0,
+                DirectionVector2D(1.0, 0.0),
+                None,
+                "myhostname",
+            ),
+        ]
+        assert all(e.interpolated_occurrence == e.occurrence for e in actual)
+        assert all(
+            e.interpolated_event_coordinate == e.event_coordinate for e in actual
+        )
+
+    def test_scene_events_with_geo_columns(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = create_target_segment_geo(
+            create_given_segment_geo(track_geometry_factory)
+        )
+
+        enter, leave = list(target.scene_events())
+
+        assert (enter.geo_x, enter.geo_y) == (GEO_X_VALUES[0], GEO_Y_VALUES[0])
+        assert (leave.geo_x, leave.geo_y) == (GEO_X_VALUES[-1], GEO_Y_VALUES[-1])
+
+    def test_scene_events_of_empty_dataset(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = PolarsTrackDataset(track_geometry_factory)
+
+        assert target.scene_events().is_empty()
+
+
+def _build_area_track(
+    track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+    xs: list[float],
+    video_name: str = VIDEO_NAME_VALUE,
+) -> PolarsTrackDataset:
+    size = len(xs)
+    data: dict = {
+        track.TRACK_ID: ["1"] * size,
+        track.TRACK_CLASSIFICATION: ["car"] * size,
+        track.CLASSIFICATION: ["car"] * size,
+        track.CONFIDENCE: [0.9] * size,
+        track.X: xs,
+        track.Y: [5.0] * size,
+        track.W: [2.0] * size,
+        track.H: [2.0] * size,
+        track.FRAME: list(range(1, size + 1)),
+        track.OCCURRENCE: [
+            datetime(2022, 1, 1, 0, 0, index, tzinfo=timezone.utc)
+            for index in range(size)
+        ],
+        track.INTERPOLATED_DETECTION: [False] * size,
+        track.VIDEO_NAME: [video_name] * size,
+        track.INPUT_FILE: [INPUT_FILE_VALUE] * size,
+        track.ORIGINAL_TRACK_ID: ["1"] * size,
+        ottrk_dataformat.FIRST: [index == 0 for index in range(size)],
+        ottrk_dataformat.FINISHED: [index == size - 1 for index in range(size)],
+    }
+    return PolarsTrackDataset.from_dataframe(pl.DataFrame(data), track_geometry_factory)
+
+
+def _area(name: str = "area") -> Area:
+    offset = RelativeOffsetCoordinate(0, 0)
+    return Area(
+        SectionId(name),
+        name,
+        {EventType.SECTION_ENTER: offset, EventType.SECTION_LEAVE: offset},
+        {},
+        [
+            Coordinate(15, 0),
+            Coordinate(25, 0),
+            Coordinate(25, 10),
+            Coordinate(15, 10),
+            Coordinate(15, 0),
+        ],
+    )
+
+
+def _area_events(
+    target: PolarsTrackDataset, *areas: Area
+) -> list[tuple[str, EventType, int, float, DirectionVector2D]]:
+    events = target.area_events(list(areas), RelativeOffsetCoordinate(0, 0))
+    return [
+        (
+            e.section_id.id if e.section_id else "",
+            e.event_type,
+            e.frame_number,
+            e.event_coordinate.x,
+            e.direction_vector,
+        )
+        for e in events
+    ]
+
+
+class TestAreaEvents:
+    def test_enter_and_leave(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [0, 10, 20, 30, 40])
+
+        assert _area_events(target, _area()) == [
+            ("area", EventType.SECTION_ENTER, 3, 20.0, DirectionVector2D(1.0, 0.0)),
+            ("area", EventType.SECTION_LEAVE, 4, 30.0, DirectionVector2D(1.0, 0.0)),
+        ]
+
+    def test_starts_inside(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [20, 30, 40])
+
+        events = list(target.area_events([_area()], RelativeOffsetCoordinate(0, 0)))
+
+        assert [(e.event_type, e.frame_number) for e in events] == [
+            (EventType.SECTION_ENTER, 1),
+            (EventType.SECTION_LEAVE, 2),
+        ]
+        assert events[0].interpolated_occurrence == events[0].occurrence
+        assert events[0].interpolated_event_coordinate == events[0].event_coordinate
+
+    def test_enters_several_times(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [10, 20, 30, 20, 10])
+
+        assert [event[1:3] for event in _area_events(target, _area())] == [
+            (EventType.SECTION_ENTER, 2),
+            (EventType.SECTION_LEAVE, 3),
+            (EventType.SECTION_ENTER, 4),
+            (EventType.SECTION_LEAVE, 5),
+        ]
+
+    def test_never_inside(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [0, 10, 30, 40])
+
+        assert target.area_events([_area()], RelativeOffsetCoordinate(0, 0)).is_empty()
+
+    def test_two_areas(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [0, 10, 20, 30, 40])
+
+        actual = _area_events(target, _area("a"), _area("b"))
+
+        assert [(section, event_type) for section, event_type, *_ in actual] == [
+            ("a", EventType.SECTION_ENTER),
+            ("b", EventType.SECTION_ENTER),
+            ("a", EventType.SECTION_LEAVE),
+            ("b", EventType.SECTION_LEAVE),
+        ]
+
+    def test_single_detection_inside_area(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(track_geometry_factory, [20])
+
+        assert _area_events(target, _area()) == [
+            ("area", EventType.SECTION_ENTER, 1, 20.0, DirectionVector2D(0.0, 0.0)),
+        ]
+
+
+def _fixture_area(
+    coordinates: list[tuple[float, float]], offset: tuple[float, float] = (0, 0)
+) -> Area:
+    relative_offset = RelativeOffsetCoordinate(*offset)
+    return Area(
+        SectionId("N"),
+        "N",
+        {EventType.SECTION_ENTER: relative_offset},
+        {},
+        [Coordinate(x, y) for x, y in coordinates],
+    )
+
+
+# Cases of the former Python loop of IntersectAreaByTrackPoints. Each entry holds the
+# track fixture, the area coordinates, the offset and the expected events as tuples of
+# (event type, event x, event y, direction x, direction y).
+_E = EventType.SECTION_ENTER
+_L = EventType.SECTION_LEAVE
+AREA_CASES = {
+    "starts_outside": (
+        "straight_track",
+        [(1.5, 0.5), (1.5, 1.5), (2.5, 1.5), (2.5, 0.5), (1.5, 0.5)],
+        (0.0, 0.5),
+        [(_E, 2.0, 1.25, 1.0, 0.0), (_L, 3.0, 1.25, 1.0, 0.0)],
+    ),
+    "starts_inside": (
+        "straight_track",
+        [(0.5, 0.5), (0.5, 1.5), (1.5, 1.5), (1.5, 0.5), (0.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 1.0, 1.0, 1.0, 0.0), (_L, 2.0, 1.0, 1.0, 0.0)],
+    ),
+    "is_inside": (
+        "straight_track",
+        [(0.0, 0.0), (0.0, 2.0), (4.0, 2.0), (4.0, 0.0), (0.0, 0.0)],
+        (0.0, 0.0),
+        [(_E, 1.0, 1.0, 1.0, 0.0)],
+    ),
+    "starts_outside_stays_inside": (
+        "straight_track",
+        [(1.5, 0.5), (1.5, 1.5), (4.0, 1.5), (4.0, 0.5), (1.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 2.0, 1.0, 1.0, 0.0)],
+    ),
+    "starts_outside_multiple_intersections": (
+        "complex_track",
+        [(1.5, 0.5), (1.5, 2.5), (2.5, 2.5), (2.5, 0.5), (1.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 2.0, 1.0, 1.0, 0.0), (_L, 1.0, 1.5, -1.0, 0.0), (_E, 2.0, 2.0, 1.0, 0.0)],
+    ),
+    "starts_inside_multiple_intersections": (
+        "complex_track",
+        [(0.5, 0.5), (0.5, 2.5), (1.5, 2.5), (1.5, 0.5), (0.5, 0.5)],
+        (0.0, 0.0),
+        [
+            (_E, 1.0, 1.0, 1.0, 0.0),
+            (_L, 2.0, 1.0, 1.0, 0.0),
+            (_E, 1.0, 1.5, -1.0, 0.0),
+            (_L, 2.0, 2.0, 1.0, 0.0),
+        ],
+    ),
+    "closed_track": (
+        "closed_track",
+        [(1.5, 0.5), (1.5, 2.0), (2.5, 2.0), (2.5, 0.5), (1.5, 0.5)],
+        (0.0, 0.0),
+        [(_E, 2.0, 1.0, 1.0, 0.0), (_L, 2.0, 2.0, 0.0, 1.0)],
+    ),
+}
+
+
+class TestAreaEventsOfFormerPythonLoop:
+    @pytest.mark.parametrize("case", list(AREA_CASES))
+    def test_area_events(
+        self,
+        case: str,
+        track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY,
+        request: pytest.FixtureRequest,
+    ) -> None:
+        fixture_name, coordinates, offset, expected = AREA_CASES[case]
+        given_track: Track = request.getfixturevalue(fixture_name)
+        target = PolarsTrackDataset.from_list([given_track], track_geometry_factory)
+
+        events = target.area_events(
+            [_fixture_area(coordinates, offset)], RelativeOffsetCoordinate(*offset)
+        )
+
+        actual = [
+            (
+                e.event_type,
+                e.event_coordinate.x,
+                e.event_coordinate.y,
+                e.direction_vector.x1,
+                e.direction_vector.x2,
+            )
+            for e in events
+        ]
+        assert actual == expected
+        for e in events:
+            assert e.interpolated_event_coordinate == e.event_coordinate
+            assert e.road_user_type == given_track.classification
+            assert e.geo_x is None and e.geo_y is None
 
 
 @dataclass
@@ -1533,3 +1949,92 @@ def dataset_has_complete_geo_values(dataset: PolarsTrackDataset) -> bool:
         if df[col].is_null().any():
             return False
     return True
+
+
+class TestHostnameOfEvents:
+    def test_scene_events_require_a_hostname_in_the_video_name(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(
+            track_geometry_factory, [0, 10], video_name=VIDEO_NAME_WITHOUT_HOSTNAME
+        )
+
+        with pytest.raises(ImproperFormattedFilename, match="Hostname is missing"):
+            target.scene_events()
+
+    def test_area_events_require_a_hostname_in_the_video_name(
+        self, track_geometry_factory: POLARS_TRACK_GEOMETRY_FACTORY
+    ) -> None:
+        target = _build_area_track(
+            track_geometry_factory, [0, 20], video_name=VIDEO_NAME_WITHOUT_HOSTNAME
+        )
+
+        with pytest.raises(ImproperFormattedFilename, match="Hostname is missing"):
+            target.area_events([_area()], RelativeOffsetCoordinate(0, 0))
+
+
+def _track_frame(track_id: str, geo_columns: list[str]) -> pl.DataFrame:
+    """A classified single-track DataFrame with the given geo columns."""
+    frame = drop_row_id(
+        _build_segment_dataset(
+            PolarsTrackGeometryDataset.from_track_dataset, include_geo=True
+        ).get_data()
+    ).with_columns(
+        pl.lit(track_id).alias(track.TRACK_ID),
+        pl.lit(track_id).alias(track.ORIGINAL_TRACK_ID),
+    )
+    return frame.drop([c for c in GEO_COLUMNS if c not in geo_columns])
+
+
+def _merge_in_batch(first: pl.DataFrame, second: pl.DataFrame) -> pl.DataFrame:
+    return concat_track_dataframes([first, second])
+
+
+def _merge_by_append(first: pl.DataFrame, second: pl.DataFrame) -> pl.DataFrame:
+    factory = PolarsTrackGeometryDataset.from_track_dataset
+    return (
+        PolarsTrackDataset.from_dataframe(first, factory)
+        .add_all(PolarsTrackDataset.from_dataframe(second, factory))
+        .get_data()
+    )
+
+
+class TestTrackSchemaNormalization:
+    """Batch loads and appends merge track DataFrames with the same schema policy:
+    each geo column is kept if any side has it, and filled with nulls elsewhere."""
+
+    @pytest.mark.parametrize(
+        "merge",
+        [
+            pytest.param(_merge_in_batch, id="batch"),
+            pytest.param(_merge_by_append, id="append"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "first_geo, second_geo, expected_geo",
+        [
+            pytest.param([], [], [], id="no-geo"),
+            pytest.param(GEO_COLUMNS, GEO_COLUMNS, GEO_COLUMNS, id="both-geo"),
+            pytest.param([], GEO_COLUMNS, GEO_COLUMNS, id="geo-on-one-side"),
+            pytest.param([], [track.GEO_X], [track.GEO_X], id="lone-geo-x"),
+        ],
+    )
+    def test_merge_keeps_every_geo_column_of_any_side(
+        self,
+        merge: Callable[[pl.DataFrame, pl.DataFrame], pl.DataFrame],
+        first_geo: list[str],
+        second_geo: list[str],
+        expected_geo: list[str],
+    ) -> None:
+        first = _track_frame("1", first_geo)
+        second = _track_frame("2", second_geo)
+
+        merged = drop_row_id(merge(first, second))
+
+        assert set(merged.columns) == set(COLUMNS + expected_geo)
+        for column in expected_geo:
+            values = merged.filter(pl.col(track.TRACK_ID) == "2")[column].to_list()
+            assert values == second[column].to_list()
+            if column not in first_geo:
+                first_values = merged.filter(pl.col(track.TRACK_ID) == "1")[column]
+                assert first_values.is_null().all()

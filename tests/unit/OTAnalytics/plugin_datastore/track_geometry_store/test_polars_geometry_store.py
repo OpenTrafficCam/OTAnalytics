@@ -1,11 +1,12 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable
 from unittest.mock import Mock
 
 import polars as pl
 import pytest
 from polars import DataFrame
+from polars.testing import assert_frame_equal
 from pytest import approx
 
 from OTAnalytics.application.config import CUTTING_SECTION_MARKER
@@ -14,7 +15,14 @@ from OTAnalytics.domain.event import SECTION_ID
 from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import LineSection, SectionId, SectionType
-from OTAnalytics.domain.track import FRAME, TRACK_CLASSIFICATION, VIDEO_NAME, H, W
+from OTAnalytics.domain.track import (
+    FRAME,
+    TRACK_CLASSIFICATION,
+    VIDEO_NAME,
+    H,
+    Track,
+    W,
+)
 from OTAnalytics.domain.track_dataset.track_dataset import (
     CURRENT_X,
     CURRENT_Y,
@@ -28,6 +36,8 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     START_GEO_Y,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
+from OTAnalytics.plugin_datastore.python_track_store import PythonTrackDataset
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     END_H,
     END_OCCURRENCE,
@@ -59,6 +69,7 @@ from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store imp
     create_track_segments,
     find_line_intersections,
 )
+from tests.utils.builders.track_builder import TrackBuilder
 
 
 def test_find_line_intersections_empty_df() -> None:
@@ -1602,3 +1613,61 @@ def create_line_section() -> LineSection:
         },
         plugin_data={},
     )
+
+
+def _create_tracks(with_geo: bool = False) -> list[Track]:
+    tracks = []
+    for track_id in ["1", "2"]:
+        builder = TrackBuilder()
+        builder.add_track_id(track_id)
+        for second in range(1, 4):
+            builder.add_second(second)
+            builder.add_xy_bbox(float(second), float(second * 2))
+            if with_geo:
+                builder.geo_x = 449000.0 + second
+                builder.geo_y = 5699000.0 + second
+            builder.append_detection()
+        tracks.append(builder.build_track())
+    return tracks
+
+
+class TestFromTrackDataset:
+    def test_creates_segments_of_dataset_without_polars_dataframe(self) -> None:
+        tracks = _create_tracks()
+        offset = RelativeOffsetCoordinate(0.5, 0.5)
+        python_dataset = PythonTrackDataset.from_list(
+            tracks, PolarsTrackGeometryDataset.from_track_dataset
+        )
+        polars_dataset = PolarsTrackDataset.from_list(
+            tracks, PolarsTrackGeometryDataset.from_track_dataset
+        )
+
+        actual = PolarsTrackGeometryDataset.from_track_dataset(python_dataset, offset)
+
+        expected = PolarsTrackGeometryDataset.from_track_dataset(polars_dataset, offset)
+        assert actual.track_ids == expected.track_ids == {"1", "2"}
+        assert_frame_equal(actual._segments_df, expected._segments_df)
+
+    def test_creates_segments_with_geo_coordinates_of_tracks(self) -> None:
+        dataset = PythonTrackDataset.from_list(
+            _create_tracks(with_geo=True),
+            PolarsTrackGeometryDataset.from_track_dataset,
+        )
+
+        actual = PolarsTrackGeometryDataset.from_track_dataset(
+            dataset, RelativeOffsetCoordinate(0, 0)
+        )
+
+        segments = actual._segments_df.sort(TRACK_ID, START_OCCURRENCE)
+        assert segments.height == 4
+        assert segments.get_column(START_GEO_X).to_list() == [449001.0, 449002.0] * 2
+        assert segments.get_column(END_GEO_X).to_list() == [449002.0, 449003.0] * 2
+
+    def test_creates_empty_dataset_of_empty_dataset(self) -> None:
+        dataset = PythonTrackDataset(PolarsTrackGeometryDataset.from_track_dataset)
+
+        actual = PolarsTrackGeometryDataset.from_track_dataset(
+            dataset, RelativeOffsetCoordinate(0, 0)
+        )
+
+        assert actual.empty

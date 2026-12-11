@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
 from functools import cached_property
-from pathlib import Path
 from typing import Sequence
 
 from OTAnalytics.adapter_visualization.color_provider import (
@@ -48,7 +47,6 @@ from OTAnalytics.application.project_location import (
 from OTAnalytics.application.resources.resource_manager import ResourceManager
 from OTAnalytics.application.run_configuration import (
     RunConfiguration,
-    RunConfigurationError,
 )
 from OTAnalytics.application.state import (
     ActionState,
@@ -203,17 +201,13 @@ from OTAnalytics.application.use_cases.track_statistics_export import (
     ExportTrackStatistics,
     TrackStatisticsExporterFactory,
 )
-from OTAnalytics.application.use_cases.update_count_plots import (
-    CountPlotSaver,
-    CountPlotsUpdater,
-)
 from OTAnalytics.application.use_cases.update_project import ProjectUpdater
 from OTAnalytics.application.use_cases.video_repository import (
     AddAllVideos,
     ClearAllVideos,
     GetAllVideos,
 )
-from OTAnalytics.domain.event import EventRepository
+from OTAnalytics.domain.event import EventDatasetFactory, EventRepository
 from OTAnalytics.domain.filter import FilterElementSettingRestorer
 from OTAnalytics.domain.flow import FlowRepository
 from OTAnalytics.domain.progress import ProgressbarBuilder
@@ -226,6 +220,7 @@ from OTAnalytics.domain.video import VideoRepository
 from OTAnalytics.plugin_datastore.filter_polars_track_dataset import (
     FilterByClassPolarsTrackDataset,
 )
+from OTAnalytics.plugin_datastore.polars_event_store import PolarsEventDatasetFactory
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
 from OTAnalytics.plugin_datastore.polars_track_store import (
     POLARS_TRACK_GEOMETRY_FACTORY,
@@ -296,21 +291,20 @@ from OTAnalytics.plugin_parser.track_statistics_export import (
     SimpleTrackStatisticsExporterFactory,
 )
 from OTAnalytics.plugin_progress.lazy_tqdm_progressbar import LazyTqdmBuilder
+from OTAnalytics.plugin_prototypes.track_visualization.backends.array_track_plotter import (  # noqa
+    ArrayTrackPlotterFactory,
+)
+from OTAnalytics.plugin_prototypes.track_visualization.backends.opencv_renderer import (
+    OpenCvRenderer,
+)
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     TrackImageFactory,
+    TrackPlotterFactory,
 )
 from OTAnalytics.plugin_track_export.csv.track_dataset_writer import (
     create_default_track_dataset_csv_writer,
 )
 from OTAnalytics.plugin_ui.intersection_repository import PythonIntersectionRepository
-from OTAnalytics.plugin_ui.visualization.counts.counts_plotter import (
-    ClassByFlowCountPlotter,
-    CountPlotter,
-    FlowByClassCountPlotter,
-    MatplotlibCountBarPlotStyler,
-    MatplotlibCountLinePlotStyler,
-    MultipleCountPlotters,
-)
 from OTAnalytics.plugin_ui.visualization.visualization import VisualizationBuilder
 from OTAnalytics.plugin_video_processing.video_reader import PyAvVideoReader
 
@@ -727,6 +721,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         raise NotImplementedError
 
     @cached_property
+    def track_plotter_factory(self) -> TrackPlotterFactory:
+        return ArrayTrackPlotterFactory(OpenCvRenderer(), self.track_image_factory)
+
+    @cached_property
     def videos_metadata(self) -> VideosMetadata:
         return create_videos_metadata()
 
@@ -806,8 +804,12 @@ class BaseOtAnalyticsApplicationStarter(ABC):
         return PythonIntersectionRepository()
 
     @cached_property
+    def event_dataset_factory(self) -> EventDatasetFactory:
+        return PolarsEventDatasetFactory()
+
+    @cached_property
     def event_repository(self) -> EventRepository:
-        return EventRepository()
+        return EventRepository(self.event_dataset_factory)
 
     def _create_event_list_parser(self) -> EventListParser:
         return OtEventListParser()
@@ -835,6 +837,7 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.track_image_factory,
             self.track_id_set_factory,
             self.current_orthophoto_image.get,
+            track_plotter_factory=self.track_plotter_factory,
         )
 
     @cached_property
@@ -881,9 +884,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
     def intersect(self) -> RunIntersect:
         return BatchedTracksRunIntersect(
             intersect_parallelizer=MultiprocessingIntersectParallelization(
-                self.run_config.num_processes
+                self.event_dataset_factory, self.run_config.num_processes
             ),
             get_tracks=self.get_all_tracks,
+            event_dataset_factory=self.event_dataset_factory,
         )
 
     @cached_property
@@ -929,7 +933,10 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.add_events,
         )
         return CreateEvents(
-            clear_events, create_intersection_events, create_scene_events
+            clear_events,
+            create_intersection_events,
+            create_scene_events,
+            notify_once=self.event_repository.notify_once,
         )
 
     @cached_property
@@ -1116,8 +1123,7 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.all_filtered_track_ids,
         )
         tracks_as_dataframe_provider = TracksAsDataFrameProvider(
-            get_all_tracks=self.get_all_tracks,
-            track_geometry_factory=self.track_geometry_factory,
+            get_all_tracks=self.get_all_tracks
         )
         detection_rate_strategy = DetectionRateByPercentile(
             percentile_value=DETECTION_RATE_PERCENTILE_VALUE
@@ -1203,59 +1209,6 @@ class BaseOtAnalyticsApplicationStarter(ABC):
             self.get_sections_by_id,
             self.get_all_assignments,
             SimpleTaggerFactory(),
-        )
-
-    @cached_property
-    def update_count_plots(self) -> CountPlotsUpdater:
-        return CountPlotsUpdater(self.track_view_state, self.count_plotter)
-
-    @cached_property
-    def save_count_plots(self) -> CountPlotSaver:
-        try:
-            save_dir = self.run_config.save_dir
-        except RunConfigurationError:
-            save_dir = Path.cwd()
-
-        return CountPlotSaver(path=save_dir / "results")
-
-    @cached_property
-    def count_plotter(self) -> CountPlotter:
-        return MultipleCountPlotters(
-            self.traffic_counting,
-            plotters=[
-                FlowByClassCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountLinePlotStyler(legend=True),
-                ),
-                ClassByFlowCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountLinePlotStyler(legend=True),
-                ),
-                FlowByClassCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountBarPlotStyler(
-                        legend=True, time_interval_min=5
-                    ),
-                ),
-                ClassByFlowCountPlotter(
-                    self.traffic_counting,
-                    self.color_palette_provider,
-                    self.tracks_metadata,
-                    interval_in_minutes=5,  # TODO configure interval
-                    styler=MatplotlibCountBarPlotStyler(
-                        legend=True, ascending_trace_sum=True, time_interval_min=5
-                    ),
-                ),
-            ],
         )
 
 

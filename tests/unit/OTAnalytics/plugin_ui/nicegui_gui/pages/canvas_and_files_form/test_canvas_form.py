@@ -25,6 +25,10 @@ from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.geometry import Coordinate
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import (
+    JPEG_DATA_URL_PREFIX,
+    to_data_url,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.arrow import Arrow
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.circle import Circle
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.section import SectionShape
@@ -52,6 +56,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     segment_midpoints,
 )
 
+OPAQUE_FRAME = Image.new("RGBA", (4, 3), (10, 20, 30, 255))
 DEFAULT_IMAGE_SIZE = (640, 480)
 TRACK_IMAGE_SIZE = (2048, 2048)
 
@@ -60,10 +65,8 @@ def overlay_content(mock_ui: Any) -> str:
     return mock_ui.interactive_image.return_value.add_layer.return_value.content
 
 
-def create_mock_image(size: tuple[int, int]) -> MagicMock:
-    image = MagicMock(spec=Image.Image)
-    image.size = size
-    return image
+def create_image(size: tuple[int, int]) -> Image.Image:
+    return Image.new("RGBA", size, (10, 20, 30, 255))
 
 
 @pytest.fixture
@@ -93,7 +96,7 @@ def mock_viewmodel() -> Mock:
 @pytest.fixture
 def mock_resource_manager() -> Mock:
     resource_manager = Mock(spec=ResourceManager)
-    resource_manager.get_image.return_value = create_mock_image(DEFAULT_IMAGE_SIZE)
+    resource_manager.get_image.return_value = create_image(DEFAULT_IMAGE_SIZE)
     resource_manager.get_hotkey.return_value = SAVE_SECTION_HOTKEY_VALUE
     resource_manager.get.return_value = "Test Label"
     return resource_manager
@@ -948,12 +951,11 @@ class TestCanvasFormImageHandling:
         # Test updating background by directly calling the canvas form method
         # This is more realistic than creating artificial buttons
         mock_track_image = Mock(spec=TrackImage)
-        mock_pil_image = create_mock_image(TRACK_IMAGE_SIZE)
-        mock_track_image.as_image.return_value = mock_pil_image
+        mock_track_image.as_image.return_value = OPAQUE_FRAME
         canvas_form.update_background(mock_track_image)
 
         # Assert background was updated
-        assert canvas_form._current_image == mock_pil_image
+        assert canvas_form._current_image == to_data_url(OPAQUE_FRAME)
 
         # Test clearing image by directly calling the canvas form method
         canvas_form.clear_image()
@@ -961,6 +963,21 @@ class TestCanvasFormImageHandling:
         # Assert image was cleared - the interactive image should be called with empty string # noqa
         # Since we're using a real interactive image, we can't easily mock it here
         # But we can verify the method was called without error
+
+    @patch(
+        "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
+    )
+    def test_build_sends_preview_image_as_jpeg(
+        self, mock_ui: Any, mock_viewmodel: Mock, mock_resource_manager: Mock
+    ) -> None:
+        preview = Image.new("RGBA", (4, 3), (10, 20, 30, 200))
+        mock_resource_manager.get_image.return_value = preview
+
+        setup_canvas_form_with_mocks(mock_ui, mock_viewmodel, mock_resource_manager)
+
+        mock_ui.interactive_image.return_value.set_source.assert_called_once_with(
+            to_data_url(preview)
+        )
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -974,17 +991,16 @@ class TestCanvasFormImageHandling:
         )
 
         mock_track_image = Mock(spec=TrackImage)
-        mock_pil_image = create_mock_image(TRACK_IMAGE_SIZE)
-        mock_track_image.as_image.return_value = mock_pil_image
+        mock_track_image.as_image.return_value = OPAQUE_FRAME
 
         # Act
         canvas_form.update_background(mock_track_image)
 
         # Assert
-        assert canvas_form._current_image == mock_pil_image
-        mock_ui.interactive_image.return_value.set_source.assert_called_with(
-            mock_pil_image
-        )
+        source = to_data_url(OPAQUE_FRAME)
+        assert source.startswith(JPEG_DATA_URL_PREFIX)
+        assert canvas_form._current_image == source
+        mock_ui.interactive_image.return_value.set_source.assert_called_with(source)
 
     @patch(
         "OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.canvas_form.ui"
@@ -1022,7 +1038,7 @@ class TestCanvasFormImageHandling:
             mock_ui, mock_viewmodel, mock_resource_manager
         )
         mock_track_image = Mock(spec=TrackImage)
-        mock_track_image.as_image.return_value = create_mock_image((1600, 900))
+        mock_track_image.as_image.return_value = create_image((1600, 900))
 
         canvas_form.update_background(mock_track_image)
 
@@ -1042,7 +1058,7 @@ class TestCanvasFormImageHandling:
             mock_ui, mock_viewmodel, mock_resource_manager
         )
         mock_track_image = Mock(spec=TrackImage)
-        mock_track_image.as_image.return_value = create_mock_image(TRACK_IMAGE_SIZE)
+        mock_track_image.as_image.return_value = create_image(TRACK_IMAGE_SIZE)
 
         canvas_form.update_background(mock_track_image)
 
@@ -1063,7 +1079,7 @@ class TestCanvasFormImageHandling:
         overlay = mock_ui.interactive_image.return_value.add_layer.return_value
         overlay._props = {}
         mock_track_image = Mock(spec=TrackImage)
-        mock_track_image.as_image.return_value = create_mock_image(TRACK_IMAGE_SIZE)
+        mock_track_image.as_image.return_value = create_image(TRACK_IMAGE_SIZE)
 
         canvas_form.update_background(mock_track_image)
 
@@ -2502,7 +2518,7 @@ class TestCanvasFormActionPill:
                 mock_resource_manager,
                 hotkey_side_effect=hotkeys_by_default,
             )
-            canvas_form._current_image = Image.new("RGB", (640, 360))
+            canvas_form._set_image(Image.new("RGB", (640, 360)))
             yield canvas_form
 
     @staticmethod
@@ -2553,7 +2569,7 @@ class TestCanvasFormActionPill:
     CROWDED = [(83, 138), (83, 62), (138, 100), (28, 100), (100, 100)]
 
     def start_crowded_edit(self, canvas_form: Any, mock_section: Mock) -> None:
-        canvas_form._current_image = Image.new("RGB", (640, 480))
+        canvas_form._set_image(Image.new("RGB", (640, 480)))
         mock_section.get_coordinates.return_value = [
             Coordinate(x, y) for x, y in self.CROWDED
         ]
@@ -2582,7 +2598,7 @@ class TestCanvasFormActionPill:
     def test_toolbar_is_shown_if_the_pill_does_not_fit_into_the_image(
         self, canvas_form: Any
     ) -> None:
-        canvas_form._current_image = Image.new("RGB", (60, 30))
+        canvas_form._set_image(Image.new("RGB", (60, 30)))
         self.start_new_section(canvas_form, [(30, 15)])
 
         assert canvas_form._action_pill_center() is None
@@ -2605,7 +2621,7 @@ class TestCanvasFormActionPill:
         assert not canvas_form._toolbar.is_shown
 
     def test_toolbar_is_hidden_without_editor(self, canvas_form: Any) -> None:
-        canvas_form._current_image = Image.new("RGB", (60, 30))
+        canvas_form._set_image(Image.new("RGB", (60, 30)))
         self.start_new_section(canvas_form, [(30, 15)])
 
         canvas_form._cancel_action()
@@ -2628,7 +2644,7 @@ class TestCanvasFormActionPill:
     async def test_toolbar_finish_keeps_a_new_section_without_enough_points(
         self, canvas_form: Any, mock_viewmodel: Mock
     ) -> None:
-        canvas_form._current_image = Image.new("RGB", (60, 30))
+        canvas_form._set_image(Image.new("RGB", (60, 30)))
         self.start_new_section(canvas_form, [(30, 15)])
 
         await canvas_form._on_finish_action()
@@ -2882,7 +2898,7 @@ class TestCanvasFormScale:
         assert canvas_form._screen_scale == 1.0
 
     def test_pill_offset_grows_with_the_scale(self, canvas_form: Any) -> None:
-        canvas_form._current_image = Image.new("RGB", (2000, 1000))
+        canvas_form._set_image(Image.new("RGB", (2000, 1000)))
         canvas_form.start_section_builder(is_area_section=False)
         canvas_form._on_pointer_down(
             MagicMock(spec=events.MouseEventArguments, image_x=500, image_y=500)

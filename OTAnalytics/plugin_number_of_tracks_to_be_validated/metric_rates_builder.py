@@ -1,6 +1,6 @@
 from typing import Self
 
-from pandas import DataFrame
+import polars as pl
 
 from OTAnalytics.domain.track import TRACK_CLASSIFICATION
 
@@ -17,7 +17,7 @@ class MetricRatesBuilder:
     def build(self) -> dict:
         return self._internal
 
-    def build_as_dataframe(self) -> DataFrame:
+    def build_as_dataframe(self) -> pl.DataFrame:
         return _to_dataframe(self._internal)
 
     def all_of(self, classification: str | list[str]) -> Self:
@@ -30,7 +30,10 @@ class MetricRatesBuilder:
         return self
 
 
-def _to_dataframe(data: dict) -> DataFrame:
-    dataframe = DataFrame.from_dict(data).T.reset_index()
-    dataframe.rename(columns={"index": TRACK_CLASSIFICATION}, inplace=True)
-    return dataframe
+def _to_dataframe(data: dict) -> pl.DataFrame:
+    return pl.from_dicts(
+        [
+            {TRACK_CLASSIFICATION: str(classification), **rates}
+            for classification, rates in data.items()
+        ]
+    )

@@ -222,9 +222,23 @@ class LoadTrackFiles:
             )
             if not geo_only
         ]
+        new_videos = [
+            video
+            for video in videos
+            if self._video_repository.get(video.get_path()) is None
+        ]
         self._video_repository.add_all(videos)
-        self._track_repository.add_all(parse_result.tracks)
+        # Before the tracks: their observers, like the track file list, read the
+        # track files when they are notified.
         self._track_file_repository.add_all(files_to_load)
+        try:
+            self._track_repository.add_all(parse_result.tracks)
+        except BaseException:
+            # A file whose tracks were not added must not count as loaded, or a
+            # retry would skip it.
+            self._track_file_repository.remove_all(files_to_load)
+            self._video_repository.remove(new_videos)
+            raise
         for detection_metadata in parse_result.detections_metadata:
             self._tracks_metadata.update_detection_classes(
                 detection_metadata.detection_classes

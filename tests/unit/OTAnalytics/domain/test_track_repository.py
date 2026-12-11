@@ -47,7 +47,9 @@ class TestTrackRepository:
             return_value=PythonTrackIdSet([track_1.id, track_2.id])
         )
         tracks = MagicMock(spec=TrackDataset)
-        tracks.__len__.return_value = 2
+        type(tracks).empty = PropertyMock(return_value=False)
+        # Counting the tracks is costly, adding them must not need it.
+        tracks.__len__.side_effect = AssertionError("must not count the tracks")
         type(tracks).track_ids = track_ids_property
 
         merged_dataset = Mock(spec=TrackDataset)
@@ -70,8 +72,8 @@ class TestTrackRepository:
         )
 
     def test_add_nothing(self) -> None:
-        empty_dataset = MagicMock()
-        empty_dataset.__len__.return_value = 0
+        empty_dataset = MagicMock(spec=TrackDataset)
+        type(empty_dataset).empty = PropertyMock(return_value=True)
 
         observer = Mock(spec=TrackListObserver)
         dataset = Mock(spec=TrackDataset)
@@ -265,6 +267,20 @@ class TestTrackFileRepository:
         assert repository._files == {mock_file, mock_other_file}
         observer.assert_called_once_with(
             TrackFileRepositoryEvent.create_added([mock_file, mock_other_file])
+        )
+
+    def test_remove_all(self, mock_file: Mock, mock_other_file: Mock) -> None:
+        unknown_file = Mock(spec=Path)
+        observer = Mock()
+        repository = TrackFileRepository()
+        repository.add_all([mock_file, mock_other_file])
+        repository.register(observer)
+
+        repository.remove_all([mock_file, unknown_file])
+
+        assert repository.get_all() == {mock_other_file}
+        observer.assert_called_once_with(
+            TrackFileRepositoryEvent.create_removed([mock_file])
         )
 
     def test_clear(self, mock_file: Mock) -> None:

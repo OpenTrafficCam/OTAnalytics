@@ -25,7 +25,7 @@ from OTAnalytics.application.use_cases.provide_input_files import (
 )
 from OTAnalytics.domain.orthophoto import Orthophoto
 from OTAnalytics.domain.track_id_provider import TrackIdProvider
-from OTAnalytics.plugin_filter.pandas_track_id import PandasTrackIdProvider
+from OTAnalytics.plugin_filter.polars_track_id import PolarsTrackIdProvider
 from OTAnalytics.plugin_prototypes.eventlist_exporter.eventlist_exporter import (
     AVAILABLE_EVENTLIST_EXPORTERS,
 )
@@ -113,7 +113,7 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
         # TODO: Refactor observers - move registering to subjects happening in
         #   constructor dummy_viewmodel
         # cut_tracks_intersecting_section.register(
-        #    cached_pandas_track_provider.on_tracks_cut
+        #    cached_polars_track_provider.on_tracks_cut
         # )
         self.cut_tracks_intersecting_section.register(self.view_model.on_tracks_cut)
         self.view_model.register_observers()
@@ -147,9 +147,6 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
         layer_groups, layers = self.layers
         for group in layer_groups:
             group.register(self.track_image_updater.notify_layers)
-
-        # configure observers for count plot saver
-        self.track_view_state.count_plots.register(self.save_count_plots.save)
 
         # configure assignment repository update on flow and event changes
         self.event_repository.register_observer(
@@ -235,7 +232,6 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
             self.number_of_tracks_assigned_to_each_flow,
             self.export_track_statistics,
             self.get_current_remark,
-            self.update_count_plots,
             self.current_key_prefix,
             self.current_static_analysis_config_state,
             self.add_video_files,
@@ -243,7 +239,7 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
 
     @cached_property
     def all_filtered_track_ids(self) -> TrackIdProvider:
-        return PandasTrackIdProvider(
+        return PolarsTrackIdProvider(
             self.visualization_builder._get_data_provider_all_filters_with_offset()
         )
 

@@ -1,7 +1,9 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from threading import Lock
+from typing import Optional
 from unittest.mock import Mock, call
 
 import pytest
@@ -254,6 +256,98 @@ class TestTrackImageUpdater:
         assert track_view_state.background_image.get() == background_image
 
         plotter.plot.assert_called_once()
+
+    def test_update_requested_while_plotting_runs_once_afterwards(self) -> None:
+        track_view_state = TrackViewState()
+        images = [Mock(spec=TrackImage), Mock(spec=TrackImage)]
+        depths: list[int] = []
+        depth = 0
+        updater: TrackImageUpdater
+
+        def plot() -> TrackImage:
+            nonlocal depth
+            depth += 1
+            depths.append(depth)
+            if len(depths) == 1:
+                # e.g. creating events while plotting notifies the updater twice
+                updater.notify_events(Mock())
+                updater.notify_events(Mock())
+            depth -= 1
+            return images[len(depths) - 1]
+
+        plotter = Mock(spec=Plotter)
+        plotter.plot.side_effect = plot
+        updater = TrackImageUpdater(
+            Mock(spec=Datastore),
+            track_view_state,
+            SectionState(Mock()),
+            FlowState(),
+            plotter,
+        )
+
+        updater.update_image()
+
+        assert depths == [1, 1]
+        assert track_view_state.background_image.get() == images[1]
+
+    def test_update_requested_after_the_last_check_plots_again(self) -> None:
+        """Another caller enters between the final request check and going idle."""
+        track_view_state = TrackViewState()
+        plotter = Mock(spec=Plotter)
+        plotter.plot.return_value = Mock(spec=TrackImage)
+        updater = TrackImageUpdater(
+            Mock(spec=Datastore),
+            track_view_state,
+            SectionState(Mock()),
+            FlowState(),
+            plotter,
+        )
+        updater._lock = _InterleavingLock(  # type: ignore[assignment]
+            after_release=2, interleave=updater.update_image
+        )
+
+        updater.update_image()
+
+        assert plotter.plot.call_count == 2
+
+    def test_update_image_after_failed_plot(self) -> None:
+        track_view_state = TrackViewState()
+        image = Mock(spec=TrackImage)
+        plotter = Mock(spec=Plotter)
+        plotter.plot.side_effect = [ValueError(), image]
+        updater = TrackImageUpdater(
+            Mock(spec=Datastore),
+            track_view_state,
+            SectionState(Mock()),
+            FlowState(),
+            plotter,
+        )
+        with pytest.raises(ValueError):
+            updater.update_image()
+
+        updater.update_image()
+
+        assert track_view_state.background_image.get() == image
+
+
+class _InterleavingLock:
+    """Lock that runs another call right after its n-th release, as a second
+    thread acquiring the lock at that moment would."""
+
+    def __init__(self, after_release: int, interleave: Callable[[], None]) -> None:
+        self._lock = Lock()
+        self._releases = 0
+        self._after_release = after_release
+        self._interleave = interleave
+
+    def __enter__(self) -> None:
+        self._lock.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self._lock.release()
+        self._releases += 1
+        if self._releases == self._after_release:
+            self._interleave()
 
 
 @pytest.fixture
