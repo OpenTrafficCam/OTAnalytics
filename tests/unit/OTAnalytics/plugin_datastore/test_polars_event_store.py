@@ -66,6 +66,14 @@ class TestPolarsEventDataset:
         assert len(target) == 0
         assert list(target) == []
 
+    def test_from_events_sorts_and_discards_duplicates(self) -> None:
+        first = create_event(1)
+        second = create_event(2)
+
+        actual = PolarsEventDatasetFactory().from_events([second, first, second])
+
+        assert list(actual) == [first, second]
+
     def test_add_all_sorts_and_discards_duplicates(self) -> None:
         first = create_event(1)
         second = create_event(2)

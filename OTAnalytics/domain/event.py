@@ -259,10 +259,30 @@ class EventDatasetFactory(ABC):
 
     @abstractmethod
     def empty(self) -> EventDataset:
+        """Create a dataset without events.
+
+        Returns:
+            EventDataset: an empty dataset of the implementation's type, to which
+                events can be added with `EventDataset.add_all`.
+        """
         raise NotImplementedError
 
     @abstractmethod
     def from_events(self, events: Iterable[Event]) -> EventDataset:
+        """Create a dataset holding the given events.
+
+        Like every `EventDataset`, the result is sorted and holds no duplicates:
+        events that are equal in all attributes are kept only once, regardless of
+        the order in which they are given.
+
+        Args:
+            events (Iterable[Event]): the events to hold, in any order and possibly
+                with duplicates.
+
+        Returns:
+            EventDataset: a dataset of the implementation's type with each distinct
+                event once. Empty if no events are given.
+        """
         raise NotImplementedError
 
     def merge(self, datasets: Iterable[EventDataset]) -> EventDataset:
