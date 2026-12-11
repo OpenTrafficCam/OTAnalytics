@@ -52,6 +52,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_detections import detections_to_dataframe
 from OTAnalytics.plugin_datastore.polars_event_store import (
     DIRECTION_VECTOR_X,
     DIRECTION_VECTOR_Y,
@@ -137,42 +138,25 @@ def tracks_to_dataframe(tracks: Iterable[Track]) -> pl.DataFrame:
             video name, frame, occurrence, bounding box, and the geo coordinates
             if any detection has them. Empty, if there are no detections.
     """
-    data = []
-    has_geo = False
-    for current in tracks:
-        track_id = current.id.id
-        classification = current.classification
-        for detection in current.detections:
-            geo_x = detection.geo_x
-            geo_y = detection.geo_y
-            has_geo = has_geo or (geo_x is not None and geo_y is not None)
-            data.append(
-                {
-                    TRACK_ID: track_id,
-                    TRACK_CLASSIFICATION: classification,
-                    VIDEO_NAME: detection.video_name,
-                    FRAME: detection.frame,
-                    OCCURRENCE: detection.occurrence,
-                    X: detection.x,
-                    Y: detection.y,
-                    W: detection.w,
-                    H: detection.h,
-                    track.GEO_X: geo_x,
-                    track.GEO_Y: geo_y,
-                }
-            )
-
-    if not data:
+    data = detections_to_dataframe(tracks)
+    if data.is_empty():
         return pl.DataFrame()
-
-    result = (
-        pl.DataFrame(data, infer_schema_length=None)
+    columns = [
+        TRACK_ID,
+        TRACK_CLASSIFICATION,
+        VIDEO_NAME,
+        FRAME,
+        OCCURRENCE,
+        X,
+        Y,
+        W,
+        H,
+    ] + [column for column in (track.GEO_X, track.GEO_Y) if column in data.columns]
+    return (
+        data.select(columns)
         .sort(by=[TRACK_ID, OCCURRENCE, VIDEO_NAME, FRAME])
         .with_row_index(ROW_ID)
     )
-    if has_geo:
-        return result
-    return result.drop(track.GEO_X, track.GEO_Y)
 
 
 def create_track_segments(df: pl.DataFrame) -> pl.DataFrame:

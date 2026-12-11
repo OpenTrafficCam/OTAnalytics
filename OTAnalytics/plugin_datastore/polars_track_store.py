@@ -47,6 +47,7 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     is_open_window,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_detections import detections_to_dataframe
 from OTAnalytics.plugin_datastore.polars_event_store import (
     INSIDE,
     PolarsEventDataset,
@@ -1220,19 +1221,9 @@ def _convert_tracks(tracks: Iterable[Track]) -> pl.DataFrame:
     if not tracks:
         return create_empty_dataframe()
 
-    prepared: list[dict] = []
-    for current_track in list(tracks):
-        for detection in current_track.detections:
-            dto = detection.to_dict()
-            dto[track.ORIGINAL_TRACK_ID] = current_track.original_id.id
-            dto[ottrk_dataformat.FIRST] = current_track.first_detection == detection
-            dto[ottrk_dataformat.FINISHED] = detection.is_finished
-            prepared.append(dto)
-
-    if not prepared:
-        return pl.DataFrame(prepared)
-
-    df = pl.DataFrame(prepared)
+    df = detections_to_dataframe(tracks)
+    if df.is_empty():
+        return df
     return _sort_tracks(df)
 
 

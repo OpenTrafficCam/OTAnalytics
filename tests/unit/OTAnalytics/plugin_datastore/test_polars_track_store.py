@@ -616,6 +616,18 @@ def test_convert_tracks() -> None:
     assert track.OCCURRENCE in result.columns
 
 
+def test_convert_tracks_keeps_geo_coordinates() -> None:
+    builder = TrackBuilder().add_track_id("1")
+    builder.geo_x, builder.geo_y = 1.0, 2.0
+    builder.append_detection()
+    builder.append_detection()
+
+    result = _convert_tracks([builder.build_track()])
+
+    assert result[track.GEO_X].to_list() == [1.0, 1.0]
+    assert result[track.GEO_Y].to_list() == [2.0, 2.0]
+
+
 def test_create_empty_dataframe() -> None:
     result = create_empty_dataframe()
 

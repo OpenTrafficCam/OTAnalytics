@@ -39,6 +39,10 @@ from OTAnalytics.domain.track_repository import (
     TrackRepository,
     TrackRepositoryEvent,
 )
+from OTAnalytics.plugin_datastore.polars_detections import (
+    DETECTION_COLUMNS,
+    detections_to_dataframe,
+)
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 from OTAnalytics.plugin_datastore.polars_track_store import PolarsDataFrameProvider
 from OTAnalytics.plugin_filter.dataframe_filter import DataFrameFilterBuilder
@@ -315,21 +319,17 @@ class PolarsTrackProvider(PolarsDataFrameProvider):
         Returns:
             DataFrame: tracks as dataframe.
         """
-        prepared: list[dict] = []
-        for current_track in self._progressbar(
-            list(tracks), "Tracks to be converted to DataFrame", "tracks"
-        ):
-            for detection in current_track.detections:
-                detection_dict = detection.to_dict()
-                detection_dict[track.TRACK_CLASSIFICATION] = (
-                    current_track.classification
-                )
-                prepared.append(detection_dict)
-
-        if not prepared:
+        detections = detections_to_dataframe(
+            self._progressbar(
+                list(tracks), "Tracks to be converted to DataFrame", "tracks"
+            )
+        )
+        if detections.is_empty():
             return DataFrame()
 
-        return self._sort_tracks(DataFrame(prepared))
+        return self._sort_tracks(
+            detections.select(DETECTION_COLUMNS + [track.TRACK_CLASSIFICATION])
+        )
 
     def _sort_tracks(self, track_df: DataFrame) -> DataFrame:
         """Sort the given dataframe by track id and occurrence,
