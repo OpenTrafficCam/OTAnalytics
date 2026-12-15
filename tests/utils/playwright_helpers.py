@@ -41,6 +41,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.dialogs.file_chooser_dialog import (
     MARKER_FILENAME_SUFFIX,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.endpoints import ENDPOINT_MAIN_PAGE
+from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_form import MARKER_OFFSET_BOX
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.dialog import (
     MARKER_APPLY as MARKER_DIALOG_APPLY,
 )
@@ -1358,17 +1359,19 @@ def click_update_offset_button(
 
 
 def reset_track_offset(page: Page, canvas: Any, default_source: str) -> None:
-    """Reset the track offset sliders, so later steps use the default offset.
+    """Reset the track offset, so later steps use the default offset.
 
-    The default lies in the middle of both sliders. The canvas then shows the
-    image it showed with the default offset again.
+    Clicks the default offset into the bounding box of the track reference point.
+    The canvas then shows the image it showed with the default offset again.
     """
-    for slider, value in zip(
-        page.get_by_role("slider").all(),
-        (DEFAULT_TRACK_OFFSET.x, DEFAULT_TRACK_OFFSET.y),
-    ):
-        slider.click()
-        expect(slider).to_have_attribute("aria-valuenow", str(value))
+    box = page.get_by_test_id(MARKER_OFFSET_BOX)
+    box.scroll_into_view_if_needed()
+    bounds = box.bounding_box()
+    assert bounds is not None
+    page.mouse.click(
+        bounds["x"] + DEFAULT_TRACK_OFFSET.x * bounds["width"],
+        bounds["y"] + DEFAULT_TRACK_OFFSET.y * bounds["height"],
+    )
     expect(canvas.locator(":scope > img")).to_have_attribute(
         "src", default_source, timeout=TRACK_LOADING_TIMEOUT_MS
     )

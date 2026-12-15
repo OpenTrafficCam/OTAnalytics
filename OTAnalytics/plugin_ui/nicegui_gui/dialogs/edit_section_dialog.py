@@ -9,7 +9,7 @@ from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_ui.customtkinter_gui.toplevel_sections import (
     NoUniqueNameException,
 )
-from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_slider_form import OffsetSliderForm
+from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_form import OffsetForm
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.dialog import BaseDialog
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.forms import FormFieldText
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.validation import ERROR_MSG_REQUIRED
@@ -48,7 +48,7 @@ class EditSectionDialog(BaseDialog):
             },
             marker=MARKER_NAME,
         )
-        self._offset = OffsetSliderForm(self.resource_manager)
+        self._offset = OffsetForm(self.resource_manager)
 
     def build_content(self) -> None:
         self._name.build()
