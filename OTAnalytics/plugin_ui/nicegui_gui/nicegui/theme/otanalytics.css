@@ -901,8 +901,7 @@ body:has(.ota-app) {
 .ota-offset-axis-title-x {
     grid-column: 3;
     grid-row: 1;
-    align-self: end;
-    justify-self: end;
+    place-self: end;
     padding-bottom: 4px;
 }
 
@@ -917,13 +916,17 @@ body:has(.ota-app) {
     position: relative;
     border: 2px dashed var(--ota-border-strong);
     border-radius: 4px;
+
     /* Grid lines at the ticks, i.e. the steps the point snaps to */
     background:
-        linear-gradient(to right, var(--ota-border) 1px, transparent 1px) 0 0 / 10% 100%,
-        linear-gradient(to bottom, var(--ota-border) 1px, transparent 1px) 0 0 / 100% 10%,
+        linear-gradient(to right, var(--ota-border) 1px, transparent 1px) 0 0 /
+            10% 100%,
+        linear-gradient(to bottom, var(--ota-border) 1px, transparent 1px) 0 0 /
+            100% 10%,
         var(--ota-hover);
     background-origin: padding-box;
     cursor: crosshair;
+
     /* Dragging must not scroll the panel on touch screens */
     touch-action: none;
 }
@@ -936,6 +939,7 @@ body:has(.ota-app) {
     background: var(--ota-primary);
     box-shadow: 0 0 0 3px #fff;
     transform: translate(-50%, -50%);
+
     /* Pointer events belong to the box, which knows the position */
     pointer-events: none;
 }
