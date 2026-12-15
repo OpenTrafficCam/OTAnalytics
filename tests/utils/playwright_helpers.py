@@ -705,6 +705,11 @@ def export_track_statistics(
     return output_path
 
 
+def track_statistics_tile(page: Page, marker: str) -> Any:
+    """Return the locator of one value in the track statistics tiles."""
+    return search_for_marker_element(page, marker).first
+
+
 # ----------------------
 # File comparison helpers
 # ----------------------
