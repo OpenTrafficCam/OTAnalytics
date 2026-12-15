@@ -441,34 +441,33 @@ def go_to_sections_with_one_video(page: Page, rm: ResourceManager) -> None:
     open_group(page, MARKER_TAB_SECTION)
 
 
+_ENSURE_FILE_PICKER_ROW_VISIBLE_JS = """(el, part) => {
+    const api = getElement(el)?.api;
+    if (!api) return false;
+    let target = null;
+    api.forEachNodeAfterFilterAndSort((node) => {
+        const name = String(node.data?.name ?? "").replace(/<[^>]*>/g, "");
+        if (target === null && name.includes(part)) target = node;
+    });
+    if (target === null) return false;
+    api.ensureNodeVisible(target, "middle");
+    return true;
+}"""
+
+
 def _scroll_file_picker_to_row(page: Page, part: str) -> Locator:
     """Scroll the file picker grid until the row containing the text is rendered.
 
     AG Grid only renders the rows near the visible area. In directories with many
     files the wanted row is not part of the DOM until the grid is scrolled to it.
+    The grid API scrolls to the row, independent of the element that scrolls.
     """
     grid = page.locator(f".{FILE_GRID_CLASS}").last
     row = grid.locator(".ag-row").filter(has_text=part).first
-    viewport = grid.locator(".ag-body-viewport").first
     try:
-        viewport.wait_for(state="attached", timeout=PLAYWRIGHT_QUICK_VISIBLE_TIMEOUT_MS)
-        viewport.evaluate("el => { el.scrollTop = 0; }")
-    except Exception:
-        return row
-    while row.count() == 0:
-        scrolled = viewport.evaluate(
-            """el => {
-                const before = el.scrollTop;
-                el.scrollTop = before + Math.max(el.clientHeight - 20, 20);
-                return el.scrollTop !== before;
-            }"""
-        )
-        # Give AG Grid time to render the rows of the new scroll position
-        page.wait_for_timeout(PLAYWRIGHT_POLL_INTERVAL_MS)
-        if not scrolled:
-            break
-    if row.count() > 0:
-        row.scroll_into_view_if_needed()
+        grid.evaluate(_ENSURE_FILE_PICKER_ROW_VISIBLE_JS, part)
+    except Exception as e:
+        logger.debug(f"Could not scroll the file picker to '{part}': {e}")
     return row
 
 
