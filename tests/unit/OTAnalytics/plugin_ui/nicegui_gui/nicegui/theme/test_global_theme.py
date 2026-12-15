@@ -7,6 +7,9 @@ from unittest.mock import patch
 from nicegui import ui
 from nicegui.testing import User
 
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.measurements import (
+    css_properties,
+)
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.theme.global_theme import (
     FONTS_DIR,
     FONTS_ROUTE,
@@ -32,6 +35,36 @@ def classes_used_in_python() -> set[str]:
 
 def classes_defined_in_css() -> set[str]:
     return set(CLASS_IN_CSS.findall(Path(STYLESHEET).read_text(encoding="utf-8")))
+
+
+def css_rule(selector: str) -> str:
+    """Declarations of the rule with exactly this selector."""
+    css = Path(STYLESHEET).read_text(encoding="utf-8")
+    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert match, selector
+    return match.group(1)
+
+
+class TestCanvasOverlayStylesheet:
+    def test_hint_lets_clicks_through_to_the_canvas(self) -> None:
+        assert "pointer-events: none" in css_rule(".ota-hint")
+
+    def test_focus_mode_shows_crosshair_on_the_canvas_image(self) -> None:
+        assert "cursor: crosshair" in css_rule(".ota-canvas:has(> .ota-focus) > img")
+
+    def test_name_chip_shows_its_tooltip_on_hover(self) -> None:
+        """The overlay ignores the mouse, unless an element asks for it."""
+        assert "pointer-events: all" in css_rule(".ota-chip rect")
+
+    def test_name_chip_lets_clicks_through_while_editing(self) -> None:
+        assert "pointer-events: none" in css_rule(".ota-focus .ota-chip rect")
+
+    def test_uses_every_measurement_shared_with_the_canvas(self) -> None:
+        css = Path(STYLESHEET).read_text(encoding="utf-8")
+
+        for declaration in css_properties().split("; "):
+            name = declaration.split(":")[0]
+            assert f"var({name})" in css, name
 
 
 class TestStylesheet:
