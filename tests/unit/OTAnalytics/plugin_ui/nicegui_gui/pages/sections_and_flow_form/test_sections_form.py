@@ -14,7 +14,6 @@ from OTAnalytics.domain.section import SectionType
 from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form import flow_form
 from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.sections_form import (  # noqa
     COLUMN_TYPE,
-    MARKER_BUTTON_ADD_AREA,
     MARKER_BUTTON_ADD_LINE,
     MARKER_BUTTON_EDIT,
     MARKER_BUTTON_PROPERTIES,
@@ -178,7 +177,6 @@ class TestSectionButtons:
 
         assert "outline" not in props(MARKER_BUTTON_ADD_LINE)
         for marker in (
-            MARKER_BUTTON_ADD_AREA,
             MARKER_BUTTON_EDIT,
             MARKER_BUTTON_PROPERTIES,
             MARKER_BUTTON_REMOVE,
@@ -216,7 +214,6 @@ class TestSectionButtons:
         }
         for marker in (
             MARKER_BUTTON_ADD_LINE,
-            MARKER_BUTTON_ADD_AREA,
             MARKER_BUTTON_EDIT,
             MARKER_BUTTON_PROPERTIES,
             MARKER_BUTTON_REMOVE,
