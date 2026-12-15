@@ -61,7 +61,7 @@ class TestMainPageBuilder:
             workspace=part(WORKSPACE),
             visualization_filters=part(FILTERS),
             visualization_layers=part(LAYERS),
-            status_bar=part(STATUS),
+            track_statistics=part(STATUS),
             assignment_status=part(ASSIGNMENT),
         ).build(Mock())
 
@@ -74,9 +74,30 @@ class TestMainPageBuilder:
         assert panel_of(user, WORKSPACE) is center
         assert panel_of(user, FILTERS) is center
         assert panel_of(user, LAYERS) is right
+        assert panel_of(user, STATUS) is center
         status_bar = user.find(marker=MARKER_STATUS_BAR).elements.pop()
-        assert panel_of(user, STATUS) is status_bar
         assert panel_of(user, ASSIGNMENT) is status_bar
+
+    async def test_statistics_sit_between_canvas_and_time_bar(self, user: User) -> None:
+        MainPageBuilder(
+            ENDPOINT,
+            configuration_bar=part(CONFIGURATION),
+            workspace=part(WORKSPACE),
+            visualization_filters=part(FILTERS),
+            visualization_layers=part(LAYERS),
+            track_statistics=part(STATUS),
+            assignment_status=part(ASSIGNMENT),
+        ).build(Mock())
+
+        await user.open(ENDPOINT)
+
+        center = user.find(marker=MARKER_CENTER_PANEL).elements.pop()
+        children = center.default_slot.children
+        assert [c.text for c in children if isinstance(c, ui.label)] == [
+            WORKSPACE,
+            STATUS,
+            FILTERS,
+        ]
 
     async def test_only_side_panels_scroll(self, user: User) -> None:
         MainPageBuilder(
@@ -85,7 +106,7 @@ class TestMainPageBuilder:
             workspace=part(WORKSPACE),
             visualization_filters=part(FILTERS),
             visualization_layers=part(LAYERS),
-            status_bar=part(STATUS),
+            track_statistics=part(STATUS),
             assignment_status=part(ASSIGNMENT),
         ).build(Mock())
 
@@ -105,7 +126,7 @@ class TestMainPageBuilder:
             workspace=part(WORKSPACE),
             visualization_filters=part(FILTERS),
             visualization_layers=part(LAYERS),
-            status_bar=part(STATUS),
+            track_statistics=part(STATUS),
             assignment_status=part(ASSIGNMENT),
         ).build(Mock())
 
@@ -132,7 +153,7 @@ class TestMainPageBuilder:
             workspace=part(WORKSPACE),
             visualization_filters=part(FILTERS),
             visualization_layers=part(LAYERS),
-            status_bar=part(STATUS),
+            track_statistics=part(STATUS),
             assignment_status=part(ASSIGNMENT),
         ).build(Mock())
 

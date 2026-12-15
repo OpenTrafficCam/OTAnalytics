@@ -39,7 +39,7 @@ class MainPageBuilder(NiceguiPageBuilder):
         workspace: Workspace,
         visualization_filters: VisualizationFilters,
         visualization_layers: VisualizationLayers,
-        status_bar: TrackStatisticForm,
+        track_statistics: TrackStatisticForm,
         assignment_status: AssignmentStatus,
     ) -> None:
         super().__init__(endpoint_name)
@@ -47,7 +47,7 @@ class MainPageBuilder(NiceguiPageBuilder):
         self.workspace = workspace
         self.visualization_filters = visualization_filters
         self.visualization_layers = visualization_layers
-        self.status_bar = status_bar
+        self.track_statistics = track_statistics
         self.assignment_status = assignment_status
 
     def _build(self) -> None:
@@ -67,9 +67,9 @@ class MainPageBuilder(NiceguiPageBuilder):
                 with ui.row(wrap=False).classes("ota-main"):
                     with ui.column().classes("ota-center").mark(MARKER_CENTER_PANEL):
                         self.workspace.build()
+                        self.track_statistics.build()
                         self.visualization_filters.build()
                     with ui.column().classes("ota-right").mark(MARKER_RIGHT_PANEL):
                         self.visualization_layers.build()
         with ui.row(wrap=False).classes("ota-statusbar").mark(MARKER_STATUS_BAR):
-            self.status_bar.build()
             self.assignment_status.build()
