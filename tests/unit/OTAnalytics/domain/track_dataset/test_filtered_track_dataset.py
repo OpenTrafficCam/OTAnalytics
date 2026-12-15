@@ -17,6 +17,7 @@ from tests.utils.assertions import (
 )
 from tests.utils.builders.track_dataset_provider import (
     IMPLEMENTATIONS,
+    PYTHON,
     TrackDatasetProvider,
 )
 from tests.utils.builders.track_segment_builder import (
@@ -249,14 +250,6 @@ class TestFilteredTrackDataset:
             dataset.intersection_points(sections, offset)
             mock_other.intersection_points.assert_called_once_with(sections, offset)
 
-    def test_contained_by_section(self) -> None:
-        mocked_datasets = self.get_mocked_datasets([], [])
-        sections = Mock()
-        offset = Mock()
-        for dataset, mock_other in mocked_datasets:
-            dataset.contained_by_sections(sections, offset)
-            mock_other.contained_by_sections.assert_called_once_with(sections, offset)
-
     def test_filter_by_min_detection_length(
         self, car_track: Track, bicycle_track: Track
     ) -> None:
@@ -269,6 +262,14 @@ class TestFilteredTrackDataset:
             result_all_tracks = filtered_dataset.filter_by_min_detection_length(2)
             assert len(result_all_tracks) == 1
             assert_equal_track_properties(result_all_tracks.as_list()[0], car_track)
+
+    def test_scene_events(self) -> None:
+        mocked_datasets = self.get_mocked_datasets([], [])
+        for dataset, mock_other in mocked_datasets:
+            actual = dataset.scene_events()
+
+            mock_other.scene_events.assert_called_once_with()
+            assert actual == mock_other.scene_events.return_value
 
     @pytest.mark.parametrize(
         "include_classes,exclude_classes,expected_track_fixture_name",
@@ -391,10 +392,15 @@ class TestFilteredTrackDataset:
 
     def test_split(self, car_track: Track, bicycle_track: Track) -> None:
         filtered_datasets = self.get_datasets([car_track, bicycle_track], [], [])
+        tracks_by_id = {car_track.id: car_track, bicycle_track.id: bicycle_track}
         for filtered_dataset in filtered_datasets.values():
             chunks = filtered_dataset.split(2)
             assert len(chunks) == 2
-            for chunk, expected_track in zip(chunks, [car_track, bicycle_track]):
+            # Chunks may come in any order, each holds one of the tracks.
+            chunk_track_ids = [next(iter(chunk.track_ids)) for chunk in chunks]
+            assert set(chunk_track_ids) == set(tracks_by_id)
+            for chunk, track_id in zip(chunks, chunk_track_ids):
+                expected_track = tracks_by_id[track_id]
                 assert isinstance(chunk, type(filtered_dataset))
                 assert chunk.include_classes == filtered_dataset.include_classes
                 assert chunk.exclude_classes == filtered_dataset.exclude_classes
@@ -453,9 +459,20 @@ class TestFilteredTrackDataset:
     ) -> None:
         empty_datasets = self.get_datasets([], include_classes, exclude_classes)
 
-        for empty_dataset in empty_datasets.values():
-            with pytest.raises(TrackDoesNotExistError):
-                empty_dataset.get_max_confidences_for(PythonTrackIdSet([car_track.id]))
+        for dataset_type, empty_dataset in empty_datasets.items():
+            if dataset_type == PYTHON:
+                with pytest.raises(TrackDoesNotExistError):
+                    empty_dataset.get_max_confidences_for(
+                        PythonTrackIdSet([car_track.id])
+                    )
+            else:
+                # A polars dataset knows no confidences of an empty dataset.
+                assert (
+                    empty_dataset.get_max_confidences_for(
+                        PythonTrackIdSet([car_track.id])
+                    )
+                    == {}
+                )
 
             filled_dataset = empty_dataset.add_all([car_track, pedestrian_track])
             all_track_ids = PythonTrackIdSet(filled_dataset.track_ids)

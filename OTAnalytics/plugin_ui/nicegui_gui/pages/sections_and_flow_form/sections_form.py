@@ -1,4 +1,5 @@
-from typing import Any, Callable, Iterable, Self
+from collections.abc import Callable
+from typing import Any, Iterable, Self
 
 from nicegui import ui
 from nicegui.elements.button import Button

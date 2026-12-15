@@ -3,7 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Iterable
 
-from pandas import DataFrame, to_datetime
+import polars as pl
 
 from OTAnalytics.application.analysis.traffic_counting import (
     LEVEL_CLASSIFICATION,
@@ -41,6 +41,8 @@ END_TIME = "end occurrence time"
 
 DATE_FORMAT = "%Y-%m-%d"
 TIME_FORMAT = "%H:%M:%S"
+DATE_TIME_FORMAT = f"{DATE_FORMAT} {TIME_FORMAT}"
+"""Format of the count time slots, shared with the counts plotter."""
 
 DESIRED_COLUMNS_ORDER = [
     LEVEL_START_TIME,
@@ -56,17 +58,17 @@ DESIRED_COLUMNS_ORDER = [
 ]
 
 
-def count_to_dataframe(count: Count) -> DataFrame:
+def count_to_dataframe(count: Count) -> pl.DataFrame:
     return count_dict_to_dataframe(count.to_dict())
 
 
-def count_dict_to_dataframe(count_dict: dict[Tag, int]) -> DataFrame:
+def count_dict_to_dataframe(count_dict: dict[Tag, int]) -> pl.DataFrame:
     return tag_values_to_dataframe(
         {tag: {"count": value} for tag, value in count_dict.items()}
     )
 
 
-def tag_values_to_dataframe(values: dict[Tag, dict[str, Any]]) -> DataFrame:
+def tag_values_to_dataframe(values: dict[Tag, dict[str, Any]]) -> pl.DataFrame:
     """Convert values per tag into the columns of the counts CSV format.
 
     The levels of the tags become the leading columns, the given values the
@@ -78,28 +80,29 @@ def tag_values_to_dataframe(values: dict[Tag, dict[str, Any]]) -> DataFrame:
         result_dict: dict = tag.as_dict()
         result_dict.update(columns)
         indexed.append(result_dict)
-    dataframe = DataFrame(indexed)
+    dataframe = pl.DataFrame(indexed, infer_schema_length=None)
 
-    if dataframe.empty:
+    if dataframe.is_empty():
         return dataframe
 
     # add detailed date time columns
-    start_occurrence = to_datetime(dataframe[LEVEL_START_TIME])
-    end_occurrence = to_datetime(dataframe[LEVEL_END_TIME])
-    dataframe[START_DATE] = start_occurrence.dt.strftime(DATE_FORMAT)
-    dataframe[START_TIME] = start_occurrence.dt.strftime(TIME_FORMAT)
-    dataframe[END_DATE] = end_occurrence.dt.strftime(DATE_FORMAT)
-    dataframe[END_TIME] = end_occurrence.dt.strftime(TIME_FORMAT)
+    start_occurrence = pl.col(LEVEL_START_TIME).str.to_datetime(DATE_TIME_FORMAT)
+    end_occurrence = pl.col(LEVEL_END_TIME).str.to_datetime(DATE_TIME_FORMAT)
+    dataframe = dataframe.with_columns(
+        start_occurrence.dt.to_string(DATE_FORMAT).alias(START_DATE),
+        start_occurrence.dt.to_string(TIME_FORMAT).alias(START_TIME),
+        end_occurrence.dt.to_string(DATE_FORMAT).alias(END_DATE),
+        end_occurrence.dt.to_string(TIME_FORMAT).alias(END_TIME),
+    )
 
     # set column order
-    dataframe = dataframe[
+    dataframe = dataframe.select(
         [col for col in DESIRED_COLUMNS_ORDER if col in dataframe.columns]
         + [col for col in dataframe.columns if col not in DESIRED_COLUMNS_ORDER]
-    ]
-    dataframe = dataframe.sort_values(
-        by=[LEVEL_START_TIME, LEVEL_END_TIME, LEVEL_CLASSIFICATION]
     )
-    return dataframe
+    return dataframe.sort(
+        [LEVEL_START_TIME, LEVEL_END_TIME, LEVEL_CLASSIFICATION], maintain_order=True
+    )
 
 
 class CsvExport(Exporter):
@@ -142,11 +145,11 @@ class CsvExport(Exporter):
 
         if export_mode.is_final_write():
             dataframe = count_dict_to_dataframe(self._counts)
-            if dataframe.empty:
+            if dataframe.is_empty():
                 logger().info("Nothing to count.")
                 return self._output_file
 
-            dataframe.to_csv(self.__create_path(), index=False)
+            dataframe.write_csv(self.__create_path())
             logger().info(f"Counts saved at {self._output_file}")
 
             self._counts.clear()

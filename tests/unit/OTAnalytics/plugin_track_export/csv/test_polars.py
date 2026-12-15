@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import Mock
 
-import pandas as pd
 import polars as pl
 
 from OTAnalytics.domain import track
@@ -51,7 +50,7 @@ class TestPolarsTrackDatasetCsvWriter:
 
         target.write(given.dataset, given.output_path, append=False)
 
-        result = pd.read_csv(given.output_path)
+        result = pl.read_csv(given.output_path)
         assert "row_id" not in result.columns
 
     def test_write_includes_header_when_not_appending(
@@ -73,7 +72,7 @@ class TestPolarsTrackDatasetCsvWriter:
         target.write(given.dataset, given.output_path, append=False)
         target.write(given.dataset, given.output_path, append=True)
 
-        result = pd.read_csv(given.output_path)
+        result = pl.read_csv(given.output_path)
         assert len(result) == 2
 
     def test_write_applies_column_ordering(self, output_file_csv: Path) -> None:
@@ -82,7 +81,7 @@ class TestPolarsTrackDatasetCsvWriter:
 
         target.write(given.dataset, given.output_path, append=False)
 
-        result = pd.read_csv(given.output_path)
+        result = pl.read_csv(given.output_path)
         assert result.columns[0] == track.TRACK_ID
 
 

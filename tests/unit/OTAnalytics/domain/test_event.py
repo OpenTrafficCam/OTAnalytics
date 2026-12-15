@@ -1,10 +1,10 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
-from OTAnalytics.application.ui.frame_control import DEFAULT_EVENT_TYPES
 from OTAnalytics.domain.event import (
     DATE_FORMAT,
     DIRECTION_VECTOR,
@@ -22,19 +22,16 @@ from OTAnalytics.domain.event import (
     SECTION_ID,
     VIDEO_NAME,
     Event,
-    EventBuilder,
     EventRepository,
     EventRepositoryEvent,
-    ImproperFormattedFilename,
-    IncompleteEventBuilderSetup,
-    SceneEventBuilder,
-    SectionEventBuilder,
 )
 from OTAnalytics.domain.geometry import DirectionVector2D, ImageCoordinate
+from OTAnalytics.domain.observer import Subject
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track import Detection, TrackId
 from OTAnalytics.domain.types import EventType, EventTypeParseError
 from tests.utils.builders import event_builder
+from tests.utils.event_dataset import FakeEventDataset, FakeEventDatasetFactory
 
 SECTION_ID_1 = SectionId("section 1")
 SECTION_ID_2 = SectionId("section 2")
@@ -176,146 +173,6 @@ class TestEvent:
         assert event_dict == expected
 
 
-class TestEventBuilder:
-    def test_extract_hostname(self) -> None:
-        video_name = "myhostname_2022-12-13_13-00-00.mp4"
-        assert EventBuilder.extract_hostname(video_name) == "myhostname"
-
-    def test_extract_hostname_wrong_format(self) -> None:
-        wrong_formatted_name = "myhostname.mp4"
-        with pytest.raises(ImproperFormattedFilename):
-            EventBuilder.extract_hostname(wrong_formatted_name)
-
-
-class TestSectionEventBuilder:
-    def test_create_event_without_adds(self, valid_detection: Detection) -> None:
-        event_builder = SectionEventBuilder()
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_type_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_section_id(SectionId("N"))
-        event_builder.add_direction_vector(Mock())
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_direction_vector_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_section_id(SectionId("N"))
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_section_id_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_coordinate_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        event_builder.add_section_id(SectionId("N"))
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_with_correctly_initialised_builder(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SectionEventBuilder()
-        event_builder.add_section_id(SectionId("N"))
-
-        direction_vector = Mock(spec=DirectionVector2D)
-        event_builder.add_direction_vector(direction_vector)
-
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        event_builder.add_road_user_type("car")
-        event_builder.add_event_coordinate(1, 1)
-        event_builder.add_interpolated_occurrence(INTERPOLATED_EVENT_OCCURRENCE)
-        event_builder.add_interpolated_event_coordinate(1, 1)
-        event = event_builder.create_event(valid_detection)
-
-        assert event.road_user_id == valid_detection.track_id.id
-        assert event.road_user_type == valid_detection.classification
-        assert event.hostname == "myhostname"
-        assert event.occurrence == valid_detection.occurrence
-        assert event.frame_number == valid_detection.frame
-        assert event.section_id == SectionId("N")
-        assert event.event_coordinate == ImageCoordinate(1, 1)
-        assert event.event_type == EventType.SECTION_ENTER
-        assert event.direction_vector == direction_vector
-        assert event.video_name == valid_detection.video_name
-        assert event.interpolated_occurrence == INTERPOLATED_EVENT_OCCURRENCE
-
-
-class TestSceneEventBuilder:
-    def test_create_event_without_adds(self, valid_detection: Detection) -> None:
-        event_builder = SceneEventBuilder()
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_type_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_direction_vector_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_without_event_coordinate_added(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        event_builder.add_direction_vector(Mock())
-        event_builder.add_event_type(EventType.SECTION_ENTER)
-        with pytest.raises(IncompleteEventBuilderSetup):
-            event_builder.create_event(valid_detection)
-
-    def test_create_event_with_correctly_initialised_builder(
-        self, valid_detection: Detection
-    ) -> None:
-        event_builder = SceneEventBuilder()
-        direction_vector = Mock(spec=DirectionVector2D)
-        event_builder.add_direction_vector(direction_vector)
-        event_builder.add_event_type(EventType.ENTER_SCENE)
-        event_builder.add_event_coordinate(0, 0)
-        event_builder.add_road_user_type("car")
-        event = event_builder.create_event(valid_detection)
-
-        assert event.road_user_id == valid_detection.track_id.id
-        assert event.road_user_type == "car"
-        assert event.hostname == "myhostname"
-        assert event.occurrence == valid_detection.occurrence
-        assert event.frame_number == valid_detection.frame
-        assert event.section_id is None
-        assert event.event_coordinate == ImageCoordinate(
-            valid_detection.x, valid_detection.y
-        )
-        assert event.event_type == EventType.ENTER_SCENE
-        assert event.direction_vector == direction_vector
-        assert event.video_name == valid_detection.video_name
-        assert event.event_coordinate == ImageCoordinate(0, 0)
-
-
 def enter_scene_event_1() -> Event:
     return (
         event_builder.EventBuilder()
@@ -393,386 +250,303 @@ def event_3_section_2_road_user_2() -> Event:
     )
 
 
-def all_events() -> list[Event]:
-    return [
-        event_1_section_1(),
-        event_2_section_1(),
-        event_1_section_2(),
-        event_2_section_2(),
-    ]
+def events(*values: Event) -> FakeEventDataset:
+    return FakeEventDataset(values)
+
+
+def create_repository(subject: Mock | None = None) -> EventRepository:
+    if subject is None:
+        return EventRepository(FakeEventDatasetFactory())
+    return EventRepository(FakeEventDatasetFactory(), subject)
 
 
 class TestEventRepository:
-    def test_add(self) -> None:
-        event = event_1_section_1()
+    def test_add_all_stores_events_and_notifies(self) -> None:
         subject = Mock()
-        repository = EventRepository(subject)
+        repository = create_repository(subject)
+        added = events(event_2_section_1(), event_1_section_1())
 
-        repository.add(event)
+        repository.add_all(added)
 
-        assert event in repository.get_all()
-        subject.notify.assert_called_with(EventRepositoryEvent([event], []))
-
-    def test_add_same_event_twice(self) -> None:
-        event_1_1 = event_1_section_1()
-        event_1_2 = event_1_section_1()
-        subject = Mock()
-        repository = EventRepository(subject)
-
-        repository.add(event_1_1)
-        repository.add(event_1_2)
-
-        actual = repository.get_all()
-        expected = [event_1_1]
-        assert actual == expected
-        subject.notify.assert_called_with(EventRepositoryEvent([event_1_1], []))
-
-    def test_add_without_section_id(self) -> None:
-        event = Mock()
-        event.section_id = None
-        subject = Mock()
-        repository = EventRepository(subject)
-
-        repository.add(event)
-
-        assert event in repository.get_all()
-        subject.notify.assert_called_with(EventRepositoryEvent([event], []))
-
-    def test_add_same_event_twice_without_section_id(self) -> None:
-        event_1_1 = enter_scene_event_1()
-        event_1_2 = enter_scene_event_1()
-        subject = Mock()
-        repository = EventRepository(subject)
-
-        repository.add(event_1_1)
-        repository.add(event_1_2)
-
-        actual = repository.get_all()
-        expected = [event_1_1]
-        assert actual == expected
-        subject.notify.assert_called_with(EventRepositoryEvent([event_1_1], []))
-
-    def test_add_all(self) -> None:
-        first_event = event_1_section_1()
-        second_event = event_1_section_2()
-        subject = Mock()
-        repository = EventRepository(subject)
-
-        repository.add_all([first_event, second_event])
-        actual = list(repository.get_all())
-        assert actual == [first_event, second_event]
-
-        subject.notify.assert_called_with(
-            EventRepositoryEvent([first_event, second_event], [])
+        assert repository.get_all() == added
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(added, FakeEventDataset())
         )
 
-    def test_sort_after_add_all(self) -> None:
-        repository = EventRepository()
+    def test_add_all_discards_duplicates(self) -> None:
+        repository = create_repository()
+        repository.add_all(events(event_1_section_1(), enter_scene_event_1()))
 
-        repository.add_all(
-            [
-                event_2_section_1(),
-                event_1_section_2(),
-                event_2_section_2(),
-                event_1_section_1(),
-            ]
-        )
+        repository.add_all(events(event_1_section_1(), event_2_section_1()))
 
-        actual = repository.get_all()
-        expected = [
+        assert list(repository.get_all()) == [
+            enter_scene_event_1(),
             event_1_section_1(),
             event_2_section_1(),
-            event_1_section_2(),
-            event_2_section_2(),
         ]
-        assert actual == expected
 
-    def test_sort_after_add(self) -> None:
-        repository = EventRepository()
-        repository.add(event_2_section_1())
-        repository.add(event_1_section_2())
-        repository.add(event_2_section_2())
-        repository.add(event_1_section_1())
-
-        actual = repository.get_all()
-        expected = [
-            event_1_section_1(),
-            event_2_section_1(),
-            event_1_section_2(),
-            event_2_section_2(),
-        ]
-        assert actual == expected
-
-    def test_no_event_for_intersected_section(self) -> None:
-        section_id_1 = SectionId("1")
-        section_id_2 = SectionId("2")
-        section_1 = Mock(spec=Section)
-        section_1.id = section_id_1
-        section_2 = Mock(spec=Section)
-        section_2.id = section_id_2
-        first_event = Mock()
-        first_event.section_id = section_id_1
-        repository = EventRepository()
-
-        repository.add_all([first_event], [section_id_1, section_id_2])
-        missing_sections = repository.retain_missing([section_1, section_2])
-
-        assert [first_event] == list(repository.get_all())
-        assert not missing_sections
-
-    def test_clear(self) -> None:
+    def test_notify_once_about_all_events_added_within(self) -> None:
         subject = Mock()
-        repository = EventRepository(subject)
+        repository = create_repository(subject)
 
-        repository.add_all(
-            [
-                event_1_section_1(),
-                event_1_section_2(),
-                event_2_section_1(),
-                enter_scene_event_1(),
-            ]
-        )
-        repository.clear()
+        with repository.notify_once():
+            repository.add_all(events(event_1_section_1()), [SECTION_ID_1])
+            repository.add_all(events(enter_scene_event_1()))
+            subject.notify.assert_not_called()
 
-        assert not list(repository.get_all())
-        subject.notify.assert_called_with(
+        assert list(repository.get_all()) == [
+            enter_scene_event_1(),
+            event_1_section_1(),
+        ]
+        subject.notify.assert_called_once_with(
             EventRepositoryEvent(
-                [],
-                [
-                    enter_scene_event_1(),
-                    event_1_section_1(),
-                    event_2_section_1(),
-                    event_1_section_2(),
-                ],
+                events(event_1_section_1(), enter_scene_event_1()),
+                FakeEventDataset(),
             )
         )
 
-    def test_remove(self) -> None:
+    def test_notify_once_without_added_events_does_not_notify(self) -> None:
         subject = Mock()
-        repository = EventRepository(subject)
+        repository = create_repository(subject)
 
-        repository.add_all([event_1_section_1(), event_1_section_2()])
-        repository.remove([SECTION_ID_1])
+        with repository.notify_once():
+            pass
 
-        assert [event_1_section_2()] == list(repository.get_all())
-        subject.notify.assert_called_with(
-            EventRepositoryEvent([], [event_1_section_1()])
-        )
+        subject.notify.assert_not_called()
 
-    def test_remove_section_without_events(self) -> None:
-        section_1 = SectionId("1")
-        section_2 = SectionId("2")
-        first_event = Mock()
-        first_event.section_id = section_1
+    def test_notify_once_nested_notifies_when_the_outermost_ends(self) -> None:
         subject = Mock()
-        repository = EventRepository(subject)
+        repository = create_repository(subject)
 
-        repository.add_all([first_event])
-        repository.remove([section_2])
+        with repository.notify_once():
+            with repository.notify_once():
+                repository.add_all(events(event_1_section_1()))
+            repository.add_all(events(event_2_section_1()))
+            subject.notify.assert_not_called()
 
-        assert [first_event] == list(repository.get_all())
-        subject.notify.assert_called_with(EventRepositoryEvent([], []))
-
-    def test_is_empty(self) -> None:
-        repository = EventRepository()
-        assert repository.is_empty()
-        repository.add(Mock())
-        assert not repository.is_empty()
-
-    def test_get_all(self) -> None:
-        repository = EventRepository()
-        first_event = event_1_section_1()
-        second_event = event_2_section_2()
-        repository.add_all([first_event, second_event])
-        actual = repository.get_all()
-        assert actual == [first_event, second_event]
-        assert actual  # ensure all events can not be exhausted
-
-    @pytest.mark.parametrize(
-        "input_event,expected_event,sections",
-        [
-            (event_1_section_1(), event_1_section_2(), []),
-            (event_1_section_1(), event_2_section_1(), [SECTION_ID_1]),
-            (event_1_section_2(), event_2_section_2(), [SECTION_ID_2]),
-            (event_1_section_1(), event_1_section_2(), [SECTION_ID_1, SECTION_ID_2]),
-        ],
-    )
-    def test_get_next_after(
-        self,
-        input_event: Event,
-        expected_event: Event,
-        sections: list[SectionId],
-    ) -> None:
-        repository = EventRepository()
-        repository.add_all(all_events())
-
-        actual_event = repository.get_next_after(input_event.occurrence, sections)
-
-        assert actual_event == expected_event
-
-    @pytest.mark.parametrize(
-        "input_event,expected_event,sections",
-        [
-            (event_2_section_1(), event_1_section_2(), []),
-            (event_2_section_1(), event_1_section_1(), [SECTION_ID_1]),
-            (event_2_section_2(), event_1_section_2(), [SECTION_ID_2]),
-            (event_2_section_1(), event_1_section_2(), [SECTION_ID_1, SECTION_ID_2]),
-        ],
-    )
-    def test_get_previous_before(
-        self,
-        input_event: Event,
-        expected_event: Event,
-        sections: list[SectionId],
-    ) -> None:
-        repository = EventRepository()
-        repository.add_all(all_events())
-
-        actual_event = repository.get_previous_before(input_event.occurrence, sections)
-
-        assert actual_event == expected_event
-
-    @pytest.mark.parametrize(
-        "start_date,end_date,sections,event_type,expected_events",
-        [
-            (
-                None,
-                None,
-                [],
-                [],
-                all_events(),
-            ),
-            (
-                event_2_section_2().occurrence,
-                None,
-                [],
-                [],
-                [event_2_section_2()],
-            ),
-            (
-                event_2_section_1().occurrence,
-                None,
-                [],
-                [],
-                [event_2_section_1(), event_2_section_2()],
-            ),
-            (
-                None,
-                event_1_section_1().occurrence,
-                [],
-                [],
-                [event_1_section_1()],
-            ),
-            (
-                None,
-                event_1_section_2().occurrence,
-                [],
-                [],
-                [event_1_section_1(), event_1_section_2()],
-            ),
-            (
-                None,
-                event_2_section_1().occurrence,
-                [],
-                [],
-                [event_1_section_1(), event_2_section_1(), event_1_section_2()],
-            ),
-            (
-                event_1_section_2().occurrence,
-                event_2_section_1().occurrence,
-                [],
-                [],
-                [event_2_section_1(), event_1_section_2()],
-            ),
-            (
-                None,
-                None,
-                [SECTION_ID_1],
-                [],
-                [event_1_section_1(), event_2_section_1()],
-            ),
-            (
-                None,
-                None,
-                [SECTION_ID_2],
-                [],
-                [event_1_section_2(), event_2_section_2()],
-            ),
-            (None, None, [SECTION_ID_1, SECTION_ID_2], [], all_events()),
-            (
-                None,
-                None,
-                [SECTION_ID_1, SECTION_ID_2],
-                DEFAULT_EVENT_TYPES,
-                all_events(),
-            ),
-            (
-                None,
-                None,
-                [SECTION_ID_1],
-                [EventType.SECTION_ENTER],
-                [event_1_section_1()],
-            ),
-            (
-                None,
-                None,
-                [SECTION_ID_1],
-                [EventType.SECTION_LEAVE],
-                [event_2_section_1()],
-            ),
-        ],
-    )
-    def test_get(
-        self,
-        start_date: datetime,
-        end_date: datetime,
-        sections: list[SectionId],
-        event_type: list[EventType],
-        expected_events: list[Event],
-    ) -> None:
-        repository = EventRepository()
-        repository.add_all(all_events())
-
-        actual_events = repository.get(
-            start_date=start_date,
-            end_date=end_date,
-            sections=sections,
-            event_types=event_type,
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(
+                events(event_1_section_1(), event_2_section_1()),
+                FakeEventDataset(),
+            )
         )
 
-        assert actual_events == expected_events
+    def test_notify_once_notifies_added_events_on_error(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
 
-    def test_remove_events_by_road_user_ids(self) -> None:
-        target = EventRepository()
-        target.add_all(
-            [
-                event_1_section_1(),
-                event_2_section_2(),
-                event_3_section_1_road_user_2(),
-                event_3_section_2_road_user_2(),
-                enter_scene_event_1(),
-            ]
+        with pytest.raises(ValueError):
+            with repository.notify_once():
+                repository.add_all(events(event_1_section_1()))
+                raise ValueError()
+
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(events(event_1_section_1()), FakeEventDataset())
         )
 
-        target.remove_events_by_road_user_ids([ROAD_USER_ID_1])
-        actual = list(target.get_all())
+    def test_notify_once_notifies_added_events_before_clearing(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
 
-        assert actual == [
-            event_3_section_1_road_user_2(),
-            event_3_section_2_road_user_2(),
+        with repository.notify_once():
+            repository.add_all(events(event_1_section_1()))
+            repository.clear()
+
+        assert subject.notify.call_args_list == [
+            call(EventRepositoryEvent(events(event_1_section_1()), FakeEventDataset())),
+            call(EventRepositoryEvent(FakeEventDataset(), events(event_1_section_1()))),
         ]
 
+    @pytest.mark.parametrize(
+        "remove",
+        [
+            lambda repository: repository.clear(),
+            lambda repository: repository.remove([SECTION_ID_1]),
+            lambda repository: repository.remove_events_by_road_user_ids(
+                [ROAD_USER_ID_1]
+            ),
+        ],
+    )
+    def test_notify_once_notifies_added_events_before_removing_them(
+        self, remove: Callable[[EventRepository], None]
+    ) -> None:
+        repository = EventRepository(FakeEventDatasetFactory(), Subject())
+        stored_on_addition: list[list[Event]] = []
 
-def _build_section_event_builder(detection: Detection) -> SectionEventBuilder:
-    builder = SectionEventBuilder()
-    builder.add_road_user_type("car")
-    builder.add_event_coordinate(0.0, 0.0)
-    builder.add_direction_vector(DirectionVector2D(1.0, 0.0))
-    builder.add_event_type(EventType.SECTION_ENTER)
-    builder.add_section_id(SectionId("s1"))
-    builder.add_interpolated_occurrence(detection.occurrence)
-    builder.add_interpolated_event_coordinate(0.0, 0.0)
-    return builder
+        def observe(change: EventRepositoryEvent) -> None:
+            if not change.added.is_empty():
+                stored_on_addition.append(list(repository.get_all()))
+
+        repository.register_observer(observe)
+
+        with repository.notify_once():
+            repository.add_all(events(event_1_section_1()))
+            remove(repository)
+
+        assert stored_on_addition == [[event_1_section_1()]]
+
+    def test_add(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        repository.add(event_1_section_1())
+
+        assert list(repository.get_all()) == [event_1_section_1()]
+        subject.notify.assert_called_once_with(
+            EventRepositoryEvent(events(event_1_section_1()), FakeEventDataset())
+        )
+
+    def test_sections_of_added_events_are_intersected(self) -> None:
+        repository = create_repository()
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        section_2 = Mock(spec=Section, id=SECTION_ID_2)
+
+        repository.add_all(events(event_1_section_1()))
+
+        assert not repository.is_empty()
+        assert repository.retain_missing([section_1, section_2]) == [section_2]
+
+    def test_sections_without_events_are_intersected(self) -> None:
+        repository = create_repository()
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        section_2 = Mock(spec=Section, id=SECTION_ID_2)
+
+        repository.add_all(FakeEventDataset(), [SECTION_ID_2])
+
+        assert not repository.is_empty()
+        assert repository.retain_missing([section_1, section_2]) == [section_1]
+
+    def test_scene_events_alone_do_not_count(self) -> None:
+        repository = create_repository()
+
+        repository.add_all(events(enter_scene_event_1()))
+
+        assert repository.is_empty()
+
+    def test_clear_notifies_removed_events(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        stored = events(event_1_section_1(), enter_scene_event_1())
+        repository.add_all(stored)
+
+        repository.clear()
+
+        assert repository.get_all().is_empty()
+        assert repository.is_empty()
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(FakeEventDataset(), stored)
+        )
+
+    def test_clear_empty_repository_does_not_notify(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        repository.clear()
+
+        subject.notify.assert_not_called()
+
+    def test_remove_sections(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        repository.add_all(
+            events(event_1_section_1(), event_1_section_2(), enter_scene_event_1())
+        )
+
+        repository.remove([SECTION_ID_1])
+
+        assert list(repository.get_all()) == [
+            enter_scene_event_1(),
+            event_1_section_2(),
+        ]
+        assert repository.retain_missing([section_1]) == [section_1]
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(FakeEventDataset(), events(event_1_section_1()))
+        )
+
+    def test_remove_without_intersected_sections_does_not_notify(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+
+        repository.remove([SECTION_ID_1])
+
+        subject.notify.assert_not_called()
+
+    def test_remove_events_by_road_user_ids(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        repository.add_all(
+            events(
+                event_1_section_1(),
+                enter_scene_event_1(),
+                event_3_section_1_road_user_2(),
+            )
+        )
+
+        repository.remove_events_by_road_user_ids([ROAD_USER_ID_1])
+
+        assert list(repository.get_all()) == [event_3_section_1_road_user_2()]
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(
+                FakeEventDataset(),
+                events(event_1_section_1(), enter_scene_event_1()),
+            )
+        )
+
+    def test_remove_without_sections_removes_nothing(self) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        stored = events(event_1_section_1(), event_1_section_2(), enter_scene_event_1())
+        repository.add_all(stored)
+
+        repository.remove([])
+
+        assert repository.get_all() == stored
+        assert repository.retain_missing([section_1]) == []
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset())
+        )
+
+    def test_remove_events_by_road_user_ids_without_ids_removes_nothing(
+        self,
+    ) -> None:
+        subject = Mock()
+        repository = create_repository(subject)
+        section_1 = Mock(spec=Section, id=SECTION_ID_1)
+        stored = events(event_1_section_1(), enter_scene_event_1())
+        repository.add_all(stored)
+
+        repository.remove_events_by_road_user_ids([])
+
+        assert repository.get_all() == stored
+        assert repository.retain_missing([section_1]) == []
+        subject.notify.assert_called_with(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset())
+        )
+
+    def test_get_filters_events(self) -> None:
+        repository = create_repository()
+        repository.add_all(
+            events(event_1_section_1(), event_2_section_1(), event_1_section_2())
+        )
+
+        actual = repository.get(
+            sections=[SECTION_ID_1], event_types=[EventType.SECTION_LEAVE]
+        )
+
+        assert list(actual) == [event_2_section_1()]
+
+    def test_get_next_after_and_previous_before(self) -> None:
+        repository = create_repository()
+        repository.add_all(
+            events(event_1_section_1(), event_1_section_2(), event_2_section_1())
+        )
+        date = event_1_section_2().occurrence
+
+        assert repository.get_next_after(date) == event_2_section_1()
+        assert repository.get_previous_before(date) == event_1_section_1()
+        assert repository.get_next_after(date, sections=[SECTION_ID_2]) is None
 
 
 @dataclass
@@ -789,26 +563,24 @@ def create_geo_event_given() -> GeoEventGiven:
 
 
 class TestEventGeoCoordinates:
-    def test_event_geo_fields_default_to_none(self, valid_detection: Detection) -> None:
-        event = _build_section_event_builder(valid_detection).create_event(
-            valid_detection
-        )
+    def test_event_geo_fields_default_to_none(self) -> None:
+        event = event_builder.EventBuilder().build_section_event()
         assert event.geo_x is None
         assert event.geo_y is None
 
-    def test_event_carries_geo_coordinates(self, valid_detection: Detection) -> None:
+    def test_event_carries_geo_coordinates(self) -> None:
         given = create_geo_event_given()
-        builder = _build_section_event_builder(valid_detection)
-        builder.add_geo_coordinate(given.geo_x, given.geo_y)
-        event = builder.create_event(valid_detection)
+        event = event_builder.EventBuilder(
+            geo_x=given.geo_x, geo_y=given.geo_y
+        ).build_section_event()
         assert event.geo_x == given.geo_x
         assert event.geo_y == given.geo_y
 
-    def test_to_dict_includes_geo_coordinates(self, valid_detection: Detection) -> None:
+    def test_to_dict_includes_geo_coordinates(self) -> None:
         given = create_geo_event_given()
-        builder = _build_section_event_builder(valid_detection)
-        builder.add_geo_coordinate(given.geo_x, given.geo_y)
-        event = builder.create_event(valid_detection)
+        event = event_builder.EventBuilder(
+            geo_x=given.geo_x, geo_y=given.geo_y
+        ).build_section_event()
         d = event.to_dict()
         assert d[GEO_X] == given.geo_x
         assert d[GEO_Y] == given.geo_y

@@ -9,6 +9,7 @@ from OTAnalytics.application.parser.track_parser import (
     DetectionMetadata,
     TrackParser,
     TrackParseResult,
+    TracksParseResult,
 )
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.otc_classes import OtcClasses
@@ -107,6 +108,41 @@ class TestTrackParserParseFilesValidation:
         result = target.parse_files(given.files)
 
         assert result.tracks.georeference_metadata is None
+
+
+class FilesAtOnceTrackParser(TrackParser):
+    """Parses all files in one step instead of one by one."""
+
+    def __init__(self, result: TracksParseResult) -> None:
+        self._result = result
+        self.parsed_files: list[list[Path]] = []
+
+    def parse(self, file: Path) -> TrackParseResult:
+        raise AssertionError("Files must not be parsed one by one")
+
+    def _parse_files(self, files: list[Path]) -> TracksParseResult:
+        self.parsed_files.append(files)
+        return self._result
+
+
+class TestTrackParserParseFilesAtOnce:
+    def test_parser_may_parse_all_files_in_one_step(self) -> None:
+        files = [Path("file_0.ottrk"), Path("file_1.ottrk")]
+        expected = Mock(spec=TracksParseResult)
+        target = FilesAtOnceTrackParser(expected)
+
+        result = target.parse_files(files)
+
+        assert result is expected
+        assert target.parsed_files == [files]
+
+    def test_no_files_are_rejected_before_parsing(self) -> None:
+        target = FilesAtOnceTrackParser(Mock(spec=TracksParseResult))
+
+        with pytest.raises(ValueError, match="No files to parse"):
+            target.parse_files([])
+
+        assert target.parsed_files == []
 
 
 @dataclass

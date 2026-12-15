@@ -11,6 +11,7 @@ from OTAnalytics.application.use_cases.assignment_repository import (
 from OTAnalytics.domain.event import EventRepositoryEvent
 from OTAnalytics.domain.observer import Subject
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSetFactory
+from tests.utils.event_dataset import FakeEventDataset
 
 
 class TestGetRoadUserAssignments:
@@ -90,7 +91,11 @@ class TestGetRoadUserAssignments:
         target = GetRoadUserAssignments(repository, create_assignments)
         target.get_as_list()
 
-        target.notify_events(EventRepositoryEvent(added=[Mock()], removed=[]))
+        target.notify_events(
+            EventRepositoryEvent(
+                added=FakeEventDataset([Mock()]), removed=FakeEventDataset()
+            )
+        )
         target.get_as_list()
 
         assert create_assignments.call_count == 2
@@ -101,7 +106,11 @@ class TestGetRoadUserAssignments:
         target = GetRoadUserAssignments(repository, create_assignments)
         target.get_as_list()
 
-        target.notify_events(EventRepositoryEvent(added=[], removed=[Mock()]))
+        target.notify_events(
+            EventRepositoryEvent(
+                added=FakeEventDataset(), removed=FakeEventDataset([Mock()])
+            )
+        )
         target.get_as_list()
 
         create_assignments.assert_called_once()

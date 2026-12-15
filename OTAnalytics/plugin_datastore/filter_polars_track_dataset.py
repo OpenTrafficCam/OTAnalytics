@@ -15,13 +15,14 @@ from OTAnalytics.domain.track_dataset.filtered_track_dataset import (
 )
 from OTAnalytics.domain.track_dataset.track_dataset import TrackIdSet
 from OTAnalytics.plugin_datastore.polars_track_store import (
+    MINIMUM_DETECTIONS,
     POLARS_TRACK_GEOMETRY_FACTORY,
+    RANK,
     PolarsDataFrameProvider,
     PolarsTrackClassificationCalculator,
     PolarsTrackDataset,
     get_rows_by_track_ids,
 )
-from OTAnalytics.plugin_datastore.track_store import MINIMUM_DETECTIONS, RANK
 
 
 class FilteredPolarsTrackDataset(
