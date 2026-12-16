@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797361022574,
+  "lastUpdate": 1797420250933,
   "repoUrl": "https://github.com/OpenTrafficCam/OTAnalytics",
   "entries": {
     "Python Benchmark with pytest-benchmark": [
@@ -139912,6 +139912,217 @@ window.BENCHMARK_DATA = {
             "unit": "iter/sec",
             "range": "stddev: 0",
             "extra": "mean: 19.657138962000005 sec\nrounds: 1"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Lars Briem",
+            "username": "briemla",
+            "email": "lars.briem@platomo.de"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "8755d96ea118f299cae60ce03fecd1d16dd87058",
+          "message": "Merge pull request #921 from OpenTrafficCam/dependabot/uv/filelock-4.3.0\n\nBump filelock from 4.2.11 to 4.3.0",
+          "timestamp": "2026-12-16T09:51:49Z",
+          "url": "https://github.com/OpenTrafficCam/OTAnalytics/commit/8755d96ea118f299cae60ce03fecd1d16dd87058"
+        },
+        "date": 1797420244260,
+        "tool": "pytest",
+        "benches": [
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTrackParser::test_load_15min",
+            "value": 0.17911078837472538,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 5.583136610999986 sec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTracksIntersectingSections::test_15min[bulk]",
+            "value": 4579.425557033422,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 218.36799999164214 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTracksIntersectingSections::test_15min[stream]",
+            "value": 5317.367052644391,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 188.06299999596376 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTracksIntersectingSections::test_2hours[bulk]",
+            "value": 5036.540098317027,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 198.54900000382258 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTracksIntersectingSections::test_2hours[stream]",
+            "value": 5129.17835658623,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 194.963000012649 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTracksIntersectingSections::test_15min_filtered[bulk]",
+            "value": 5365.38255170763,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 186.38000000237298 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkTracksIntersectingSections::test_15min_filtered[stream]",
+            "value": 5673.243847925115,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 176.26599998266101 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCreateEvents::test_15min[bulk]",
+            "value": 3.356121352569036,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 297.9630039999961 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCreateEvents::test_15min[stream]",
+            "value": 6.159147758723843,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 162.36012500002062 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCreateEvents::test_15min_filtered[bulk]",
+            "value": 6.507210298102954,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 153.67568499999607 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCreateEvents::test_15min_filtered[stream]",
+            "value": 6.079816733896287,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 164.47864199997753 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkExportCounting::test_15min[bulk]",
+            "value": 1708.522623399452,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 585.3010000009817 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkExportCounting::test_15min[stream]",
+            "value": 1722.2849899170687,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 580.6240000083562 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkExportCounting::test_15min_filtered[bulk]",
+            "value": 1890.5199875477736,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 528.9549999929477 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkExportCounting::test_15min_filtered[stream]",
+            "value": 1515.606197007715,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 659.8020000012639 usec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCuttingSection::test_15min[bulk]",
+            "value": 4.084885705980422,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 244.80489100000113 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCuttingSection::test_15min[stream]",
+            "value": 4.411177383561638,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 226.69684600001005 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCuttingSection::test_15min_filtered[bulk]",
+            "value": 4.444419239649104,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 225.00127600000042 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestBenchmarkCuttingSection::test_15min_filtered[stream]",
+            "value": 4.362044131873917,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 229.25031699998044 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_15min[bulk]",
+            "value": 2.0291919225304533,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 492.80700799999977 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_15min[stream]",
+            "value": 2.0859599375824436,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 479.3955923999988 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_15min_filtered[bulk]",
+            "value": 2.0482730470015764,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 488.21615920000454 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_15min_filtered[stream]",
+            "value": 2.0814448540281094,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 480.43550040000014 msec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_2hours[bulk]",
+            "value": 0.046949280751723395,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 21.299580824000003 sec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_2hours[stream]",
+            "value": 0.05254961694749969,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 19.029634430999977 sec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_2hours_filtered[bulk]",
+            "value": 0.04639383509039711,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 21.554587975999993 sec\nrounds: 1"
+          },
+          {
+            "name": "tests/benchmark/test_benchmark_otanalytics.py::TestPipelineBenchmark::test_2hours_filtered[stream]",
+            "value": 0.051219692018840815,
+            "unit": "iter/sec",
+            "range": "stddev: 0",
+            "extra": "mean: 19.523740978999967 sec\nrounds: 1"
           }
         ]
       }
