@@ -481,7 +481,9 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
                 ui.space()
                 self._build_step_groups()
             self._build_timeline()
-        self.set_enabled_general_buttons(False)
+        # Videos may have been loaded before the buttons existed, so ask the
+        # view model for their current state instead of switching them off.
+        self._viewmodel.set_video_control_frame(self)
         self._show_timeline()
 
     def _build_date_filter(self) -> None:
