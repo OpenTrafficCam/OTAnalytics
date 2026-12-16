@@ -243,6 +243,28 @@ class TestTimeBar:
         await user.should_not_see(FILTER_BY_CLASS)
 
 
+class TestStepButtonsOnBuild:
+    async def test_build_asks_the_view_model_for_the_button_states(
+        self, user: User
+    ) -> None:
+        """Videos loaded before the page is built must not leave the buttons off.
+
+        #Requirement https://openproject.platomo.de/wp/10710
+        """
+        given = create_given()
+        target = create_target(given)
+        given.view_model.set_video_control_frame.reset_mock()
+
+        @ui.page("/test")
+        def page() -> None:
+            target.build()
+
+        await user.open("/test")
+
+        given.view_model.set_video_control_frame.assert_called_once_with(target)
+        assert len(target.get_general_buttons()) == 6
+
+
 FIRST_DETECTION = datetime(2024, 5, 14, 7, 0, 0)
 LAST_DETECTION = datetime(2024, 5, 14, 8, 0, 0)
 
