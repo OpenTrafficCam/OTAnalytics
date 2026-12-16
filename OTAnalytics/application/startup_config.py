@@ -28,7 +28,7 @@ class InvalidTransferModeError(StartupConfigError):
 def validate_transfer_mode(mode: TransferMode, start_webui: bool) -> None:
     """Fail fast when the configured transfer mode cannot be served.
 
-    S3 mode is only implemented for the NiceGUI web UI. Falling back to the
+    S3 mode is only implemented for the NiceGUI UI in browser mode. Falling back to the
     local filesystem silently would leave an S3-configured deployment quietly
     serving local files, which is hard to diagnose.
 
@@ -40,7 +40,7 @@ def validate_transfer_mode(mode: TransferMode, start_webui: bool) -> None:
 
     Args:
         mode (TransferMode): the configured transfer mode.
-        start_webui (bool): whether the web UI is the front-end being started.
+        start_webui (bool): whether OTAnalytics runs in browser mode.
 
     Raises:
         UnsupportedTransferModeError: if S3 mode is configured for a front-end
@@ -49,6 +49,6 @@ def validate_transfer_mode(mode: TransferMode, start_webui: bool) -> None:
     if mode == TransferMode.S3 and not start_webui:
         raise UnsupportedTransferModeError(
             f"DATA_TRANSFER_MODE '{TransferMode.S3.value}' is only supported "
-            "with --webui. Either start OTAnalytics with --webui or set "
+            "in browser mode (--webui). Either start OTAnalytics with --webui or set "
             f"DATA_TRANSFER_MODE to '{TransferMode.LOCAL_FILESYSTEM.value}'."
         )

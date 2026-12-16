@@ -7,6 +7,7 @@ def test_nicegui_application_imports_without_customtkinter() -> None:
     code = (
         "import sys; sys.modules['customtkinter'] = None\n"
         "import OTAnalytics.plugin_ui.nicegui_application\n"
+        "import OTAnalytics.plugin_ui.application_starter\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True
