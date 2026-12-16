@@ -1,24 +1,14 @@
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Iterable, Iterator, Optional, Sequence
+from typing import Any, Iterable, Iterator, Optional, Sequence
 
-from OTAnalytics.domain.event import (
-    Event,
-    EventBuilder,
-    EventDataset,
-    PythonEventDataset,
-    SectionEventBuilder,
-)
-from OTAnalytics.domain.geometry import (
-    Coordinate,
-    RelativeOffsetCoordinate,
-    calculate_direction_vector,
-)
+from OTAnalytics.domain.event import EventDataset
+from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata
 from OTAnalytics.domain.section import Section, SectionId
 from OTAnalytics.domain.track import Track, TrackId
-from OTAnalytics.domain.types import EventType
 
 START_X: str = "start_x"
 START_Y: str = "start_y"
@@ -150,8 +140,71 @@ def concat(
     return result
 
 
+def is_open_window(start: datetime | None, end: datetime | None) -> bool:
+    """Check whether the window [start, end] is open on both sides.
+
+    Every track overlaps such a window, so it selects all tracks.
+
+    Args:
+        start (datetime | None): inclusive start of the window, `None` if open.
+        end (datetime | None): inclusive end of the window, `None` if open.
+
+    Returns:
+        bool: whether neither bound is given.
+    """
+    return start is None and end is None
+
+
+def overlaps_window(track: Track, start: datetime | None, end: datetime | None) -> bool:
+    """Check whether the time span of the track overlaps the window [start, end].
+
+    Args:
+        track (Track): the track spanning from its earliest to its latest detection.
+        start (datetime | None): inclusive start of the window, `None` if open.
+        end (datetime | None): inclusive end of the window, `None` if open.
+
+    Returns:
+        bool: whether the track overlaps the window.
+    """
+    if is_open_window(start, end):
+        return True
+    occurrences = [detection.occurrence for detection in track.detections]
+    starts_in_time = end is None or min(occurrences) <= end
+    ends_in_time = start is None or max(occurrences) >= start
+    return starts_in_time and ends_in_time
+
+
 class IncompatibleGeoreferenceMetadataError(Exception):
     """Raised when merging datasets with incompatible georeference metadata."""
+
+
+def common_georeference_metadata(
+    metadata: Sequence[GeoreferenceMetadata | None],
+) -> GeoreferenceMetadata | None:
+    """Georeference metadata shared by all tracks to be merged.
+
+    Tracks are only merged if all of them carry the same georeference metadata,
+    or none of them carries any.
+
+    Args:
+        metadata (Sequence[GeoreferenceMetadata | None]): the georeference
+            metadata of each part to merge, at least one.
+
+    Returns:
+        GeoreferenceMetadata | None: the metadata all parts share.
+
+    Raises:
+        IncompatibleGeoreferenceMetadataError: If the parts carry different
+            georeference metadata, or only some of them carry any.
+    """
+    expected = metadata[0]
+    for actual in metadata[1:]:
+        if actual != expected:
+            raise IncompatibleGeoreferenceMetadataError(
+                "Cannot merge tracks with different georeference metadata: "
+                f"expected {expected!r}, got {actual!r}"
+            )
+    return expected
 
 
 class TrackDataset(ABC):
@@ -255,6 +308,29 @@ class TrackDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def track_ids_overlapping(
+        self,
+        start: datetime | None,
+        end: datetime | None,
+        track_ids: TrackIdSet | None = None,
+    ) -> TrackIdSet:
+        """Return ids of tracks whose time span overlaps the window [start, end].
+
+        A track spans from its earliest to its latest detection. Both window bounds
+        are inclusive, `None` leaves the window open on that side.
+
+        Args:
+            start (datetime | None): start of the window.
+            end (datetime | None): end of the window.
+            track_ids (TrackIdSet | None): restricts the result to these tracks.
+                Defaults to all tracks.
+
+        Returns:
+            TrackIdSet: ids of tracks overlapping the window.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
     def as_list(self) -> list[Track]:
         raise NotImplementedError
 
@@ -290,19 +366,12 @@ class TrackDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def contained_by_sections(
+    def area_events(
         self, sections: list[Section], offset: RelativeOffsetCoordinate
-    ) -> dict[TrackId, list[tuple[SectionId, list[bool]]]]:
-        """Return whether track coordinates are contained by the given sections.
-
-        Args:
-             sections (list[Section]): the sections.
-             offset (RelativeOffsetCoordinate): the offset to be applied to the tracks.
-
-        Returns:
-            dict[TrackId, list[tuple[SectionId, list[bool]]]]: boolean mask of track
-                coordinates contained by given sections.
-        """
+    ) -> EventDataset:
+        """Create section enter and leave events where the tracks enter or leave the
+        given area sections. A track starting inside an area enters it at its first
+        detection."""
         raise NotImplementedError
 
     @abstractmethod
@@ -325,6 +394,12 @@ class TrackDataset(ABC):
     def calculate_geometries_for(
         self, offsets: Iterable[RelativeOffsetCoordinate]
     ) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def scene_events(self) -> EventDataset:
+        """Create an enter scene event for the first and a leave scene event for the
+        last detection of each track with at least two detections."""
         raise NotImplementedError
 
     @abstractmethod
@@ -603,11 +678,7 @@ class IntersectionPointsDataset(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def create_events(
-        self,
-        offset: RelativeOffsetCoordinate,
-        event_builder: EventBuilder = SectionEventBuilder(),
-    ) -> EventDataset:
+    def create_events(self, offset: RelativeOffsetCoordinate) -> EventDataset:
         raise NotImplementedError
 
 
@@ -685,63 +756,10 @@ class PythonIntersectionPointsDataset(IntersectionPointsDataset):
         """
         return track_id in self._data
 
-    def create_events(
-        self,
-        offset: RelativeOffsetCoordinate,
-        event_builder: EventBuilder = SectionEventBuilder(),
-    ) -> EventDataset:
-        events: list[Event] = []
-        for track_id, intersection_points in self.items():
-            if not (track := self._track_dataset.get_for(track_id)):
-                raise IntersectionError(
-                    "Track not found. Unable to create intersection event "
-                    f"for track {track_id}."
-                )
-            event_builder.add_road_user_type(track.classification)
-            for section_id, intersection_point in intersection_points:
-                event_builder.add_section_id(section_id)
-                detection = track.get_detection(intersection_point.upper_index)
-                previous_detection = track.get_detection(intersection_point.lower_index)
-                current_coord = detection.get_coordinate(offset)
-                prev_coord = previous_detection.get_coordinate(offset)
-                direction_vector = calculate_direction_vector(
-                    prev_coord.x,
-                    prev_coord.y,
-                    current_coord.x,
-                    current_coord.y,
-                )
-                interpolated_occurrence = self._get_interpolated_occurrence(
-                    previous=previous_detection.occurrence,
-                    current=detection.occurrence,
-                    relative_position=intersection_point.relative_position,
-                )
-                interpolated_event_coordinate = self._get_interpolated_event_coordinate(
-                    previous=prev_coord,
-                    current=current_coord,
-                    relative_position=intersection_point.relative_position,
-                )
-                event_builder.add_event_type(EventType.SECTION_ENTER)
-                event_builder.add_direction_vector(direction_vector)
-                event_builder.add_event_coordinate(current_coord.x, current_coord.y)
-                event_builder.add_interpolated_occurrence(interpolated_occurrence)
-                event_builder.add_interpolated_event_coordinate(
-                    interpolated_event_coordinate.x, interpolated_event_coordinate.y
-                )
-                events.append(event_builder.create_event(detection))
-
-        return PythonEventDataset(events)
-
-    def _get_interpolated_occurrence(
-        self, previous: datetime, current: datetime, relative_position: float
-    ) -> datetime:
-        return previous + (current - previous) * relative_position
-
-    def _get_interpolated_event_coordinate(
-        self, previous: Coordinate, current: Coordinate, relative_position: float
-    ) -> Coordinate:
-        interpolated_x = previous.x + relative_position * (current.x - previous.x)
-        interpolated_y = previous.y + relative_position * (current.y - previous.y)
-        return Coordinate(interpolated_x, interpolated_y)
+    def create_events(self, offset: RelativeOffsetCoordinate) -> EventDataset:
+        # TODO: Remove this class. It is not used by the application and does not
+        #  support creating events since events are stored in a PolarsEventDataset.
+        raise NotImplementedError
 
 
 TRACK_GEOMETRY_FACTORY = Callable[

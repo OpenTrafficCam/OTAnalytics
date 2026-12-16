@@ -1,0 +1,32 @@
+{
+    "detection_metadata": {
+        "detection_classes": [
+            "truck_with_semitrailer",
+            "car",
+            "car_with_trailer",
+            "truck_with_trailer",
+            "other",
+            "delivery_van",
+            "truck",
+            "pedestrian",
+            "bus",
+            "scooter_driver",
+            "delivery_van_with_trailer",
+            "motorcyclist",
+            "bicyclist",
+            "private_van",
+            "bicyclist_with_trailer",
+            "private_van_with_trailer",
+            "cargo_bike_driver",
+            "train"
+        ]
+    },
+    "video_metadata": {
+        "path": "Testvideo_Cars-Cyclist_FR20_2020-01-01_00-00-00.mp4",
+        "recorded_start_date": 1577836800.0,
+        "expected_duration": null,
+        "recorded_fps": 20.0,
+        "actual_fps": null,
+        "number_of_frames": 60
+    }
+}

@@ -20,6 +20,7 @@ from OTAnalytics.application.resources.resource_manager import (
 from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
+from OTAnalytics.plugin_ui.nicegui_gui.nicegui.image_encoding import to_data_url
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.svg.action_pill import (
     CANCEL_SUFFIX,
     FINISH_SUFFIX,
@@ -162,7 +163,8 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             self._on_cancel_action,
             self._on_toolbar_cancel_key,
         )
-        self._current_image: Optional[Image.Image] = None
+        self._current_image: Optional[str] = None
+        self._current_image_size: Optional[tuple[int, int]] = None
         self._current_sections = self._viewmodel.get_all_sections()
         self._new_sections = self._current_sections
         self._introduce_to_viewmodel()
@@ -188,7 +190,7 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         self._viewmodel.set_treeview_files(self)
 
     def add_preview_image(self) -> None:
-        self._current_image = self._resource_manager.get_image(CanvasKeys.IMAGE_DEFAULT)
+        self._set_image(self._resource_manager.get_image(CanvasKeys.IMAGE_DEFAULT))
         self._change_image()
 
     def build(self) -> Self:
@@ -477,9 +479,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
             )
 
     def _dim_svg(self) -> str:
-        if self._current_image is None:
+        if self._current_image_size is None:
             return ""
-        width, height = self._current_image.size
+        width, height = self._current_image_size
         return f'<rect class="ota-dim" width="{width}" height="{height}"/>'
 
     def _edit_geometry(self, midpoints: list[Point] | None = None) -> str:
@@ -505,9 +507,9 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         return Viewport(width, height, self._screen_scale)
 
     def _image_size(self) -> tuple[int, int]:
-        if self._current_image is None:
+        if self._current_image_size is None:
             return 0, 0
-        return self._current_image.size
+        return self._current_image_size
 
     # Finish and cancel controls
 
@@ -679,18 +681,23 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
     # Background image
 
     def update_background(self, image: TrackImage) -> None:
-        self._current_image = image.as_image()
+        self._set_image(image.as_image())
         self._change_image()
 
+    def _set_image(self, image: Optional[Image.Image]) -> None:
+        """Keep the image encoded for the browser and its size for the overlay."""
+        self._current_image = to_data_url(image) if image else None
+        self._current_image_size = image.size if image else None
+
     def _change_image(self) -> None:
-        if self._current_image and self._background_image:
+        if self._current_image and self._current_image_size and self._background_image:
             self._background_image.set_source(self._current_image)
-            self._background_image.style(fit_into_workspace(*self._current_image.size))
-            self._fit_overlay_to(self._current_image)
+            self._background_image.style(fit_into_workspace(*self._current_image_size))
+            self._fit_overlay_to(*self._current_image_size)
         else:
             self.clear_image()
 
-    def _fit_overlay_to(self, image: Image.Image) -> None:
+    def _fit_overlay_to(self, width: int, height: int) -> None:
         """Size the overlay like the background, so the sections line up with it.
 
         The layer would take its size from the image's "loaded" event, which is
@@ -703,7 +710,6 @@ class CanvasForm(AbstractCanvas, AbstractFrameCanvas, AbstractTreeviewInterface)
         """
         if self._overlay is None:
             return
-        width, height = image.size
         self._overlay._props[SIZE_PROP] = (width, height)
         self._overlay.update()
         self._overlay.run_method(UPDATE_VIEWBOX, width, height)

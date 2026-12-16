@@ -4,8 +4,8 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock
 
-import pandas as pd
-from pandas import DataFrame, read_csv
+import polars as pl
+from polars.testing import assert_frame_equal
 
 from OTAnalytics.application.analysis.road_user_assignment import (
     EventPair,
@@ -69,7 +69,7 @@ class TestRoadUserAssignmentCsvExporter:
             ),
             OVERWRITE,
         )
-        expected = DataFrame(
+        expected = pl.DataFrame(
             [
                 create_road_user_assignment(
                     first_road_user_assignment,
@@ -84,18 +84,22 @@ class TestRoadUserAssignmentCsvExporter:
                     0.7,
                 ),
             ]
-        ).drop(columns=_GEO_COLUMNS)
-        actual = read_csv(expected_save_path)
-        actual[ras.START_SECTION_ID] = actual[ras.START_SECTION_ID].astype(str)
-        actual[ras.END_SECTION_ID] = actual[ras.END_SECTION_ID].astype(str)
-        actual[ras.START_SECTION_NAME] = actual[ras.START_SECTION_NAME].astype(str)
-        actual[ras.END_SECTION_NAME] = actual[ras.END_SECTION_NAME].astype(str)
+        ).drop(_GEO_COLUMNS)
+        actual = pl.read_csv(
+            expected_save_path,
+            schema_overrides={
+                ras.START_SECTION_ID: pl.String,
+                ras.END_SECTION_ID: pl.String,
+                ras.START_SECTION_NAME: pl.String,
+                ras.END_SECTION_NAME: pl.String,
+            },
+        )
 
-        for col in (ras.FLOW_DISTANCE_M, ras.TRAVEL_TIME_S, ras.AVG_SPEED_MPS):
-            expected[col] = expected[col].astype("float64")
-            actual[col] = actual[col].astype("float64")
+        float_columns = (ras.FLOW_DISTANCE_M, ras.TRAVEL_TIME_S, ras.AVG_SPEED_MPS)
+        expected = expected.with_columns(pl.col(float_columns).cast(pl.Float64))
+        actual = actual.with_columns(pl.col(float_columns).cast(pl.Float64))
 
-        assert actual.equals(expected)
+        assert_frame_equal(actual, expected)
 
     def test_export_writes_empty_cells_when_flow_distance_not_configured(
         self,
@@ -154,10 +158,10 @@ class TestRoadUserAssignmentCsvExporter:
         assert data_cells[idx_dist] == ""
         assert data_cells[idx_speed] == ""
 
-        df = read_csv(save_path)
-        assert df[ras.TRAVEL_TIME_S].iloc[0] == 6.0
-        assert pd.isna(df[ras.FLOW_DISTANCE_M].iloc[0])
-        assert pd.isna(df[ras.AVG_SPEED_MPS].iloc[0])
+        df = pl.read_csv(save_path)
+        assert df[ras.TRAVEL_TIME_S][0] == 6.0
+        assert df[ras.FLOW_DISTANCE_M][0] is None
+        assert df[ras.AVG_SPEED_MPS][0] is None
 
     def test_export_includes_geo_columns_when_present(
         self,
@@ -206,15 +210,15 @@ class TestRoadUserAssignmentCsvExporter:
         )
         exporter.export(RoadUserAssignments([assignment], mock_factory), OVERWRITE)
 
-        actual = read_csv(save_path)
+        actual = pl.read_csv(save_path)
         assert ras.START_GEO_X in actual.columns
         assert ras.START_GEO_Y in actual.columns
         assert ras.END_GEO_X in actual.columns
         assert ras.END_GEO_Y in actual.columns
-        assert actual[ras.START_GEO_X].iloc[0] == 10.5
-        assert actual[ras.START_GEO_Y].iloc[0] == 20.5
-        assert actual[ras.END_GEO_X].iloc[0] == 11.0
-        assert actual[ras.END_GEO_Y].iloc[0] == 21.0
+        assert actual[ras.START_GEO_X][0] == 10.5
+        assert actual[ras.START_GEO_Y][0] == 20.5
+        assert actual[ras.END_GEO_X][0] == 11.0
+        assert actual[ras.END_GEO_Y][0] == 21.0
 
 
 def create_specification(save_directory: Path) -> ExportSpecification:

@@ -2,12 +2,9 @@
 """
 Script to convert ottrk files to Apache Arrow/Feather format with metadata export.
 
-This script reads one or more ottrk files using the OttrkParser, extracts the pandas
+This script reads one or more ottrk files using the OttrkParser, extracts the polars
 DataFrame, and saves it in Apache Arrow/Feather format. The metadata is saved as a
 separate JSON file. Both output files use the same stem as the input file.
-
-Requirements:
-    - pyarrow: Required for feather format export (install with: pip install pyarrow)
 
 Usage:
     python convert_ottrk_to_feather.py <input_file1.ottrk> [input_file2.ottrk ...]
@@ -16,8 +13,8 @@ Examples:
     # Convert single file
     python convert_ottrk_to_feather.py data/sample.ottrk
 
-    # Convert multiple files python convert_ottrk_to_feather.py data/sample1.ottrk
-        data/sample2.ottrk data/sample3.ottrk
+    # Convert multiple files
+    python convert_ottrk_to_feather.py data/sample1.ottrk data/sample2.ottrk
 
     # Convert all ottrk files in a directory using shell globbing
     python convert_ottrk_to_feather.py data/*.ottrk

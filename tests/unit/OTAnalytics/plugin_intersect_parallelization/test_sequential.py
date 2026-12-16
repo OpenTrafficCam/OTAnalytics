@@ -1,32 +1,22 @@
-from typing import Callable, cast
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
-from OTAnalytics.domain.event import Event, PythonEventDataset
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track_dataset.track_dataset import TrackDataset
 from OTAnalytics.plugin_intersect_parallelization.sequential import SequentialIntersect
+from tests.utils.builders.event_builder import EventBuilder
+from tests.utils.event_dataset import FakeEventDataset, FakeEventDatasetFactory
 
 
 class TestSequentialIntersect:
-    def test_execute(self) -> None:
-        event_1 = Mock(spec=Event)
-        event_2 = Mock(spec=Event)
-        side_effect = [[event_1], [event_2]]
+    def test_execute_combines_the_results(self) -> None:
+        first_event = EventBuilder().add_second(1).build_section_event()
+        second_event = EventBuilder().add_second(2).build_section_event()
+        results = [FakeEventDataset([first_event]), FakeEventDataset([second_event])]
+        intersect = Mock(side_effect=results)
+        tasks: list[tuple[TrackDataset, list[Section]]] = [(Mock(), []), (Mock(), [])]
 
-        mock_intersect = Mock(spec=Callable, side_effect=side_effect)
-        first_track_dataset = Mock()
-        second_track_dataset = Mock()
-        sections: list[Section] = [Mock()]
+        actual = SequentialIntersect(FakeEventDatasetFactory()).execute(
+            intersect, tasks
+        )
 
-        tasks: list[tuple[TrackDataset, list[Section]]] = [
-            (first_track_dataset, sections),
-            (second_track_dataset, sections),
-        ]
-        sequential_intersect = SequentialIntersect()
-
-        result = sequential_intersect.execute(cast(Callable, mock_intersect), tasks)
-        assert result == PythonEventDataset([event_1, event_2])
-        assert mock_intersect.call_args_list == [
-            call(first_track_dataset, sections),
-            call(second_track_dataset, sections),
-        ]
+        assert list(actual) == [first_event, second_event]

@@ -4,9 +4,6 @@ from typing import Protocol, Sequence
 from OTAnalytics.plugin_track_export.csv.writers.domain import (
     DomainTrackDatasetCsvWriter,
 )
-from OTAnalytics.plugin_track_export.csv.writers.pandas import (
-    PandasTrackDatasetCsvWriter,
-)
 from OTAnalytics.plugin_track_export.csv.writers.polars import (
     PolarsTrackDatasetCsvWriter,
 )
@@ -36,7 +33,6 @@ def create_default_track_dataset_csv_writer() -> ResolvingTrackDatasetCsvWriter:
     return ResolvingTrackDatasetCsvWriter(
         [
             PolarsTrackDatasetCsvWriter(),
-            PandasTrackDatasetCsvWriter(),
             DomainTrackDatasetCsvWriter(),
         ]
     )

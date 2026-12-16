@@ -3,9 +3,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
-import pandas
+import polars as pl
 import pytest
-from pandas import DataFrame
 
 from OTAnalytics.application.analysis.traffic_counting import (
     LEVEL_CLASSIFICATION,
@@ -72,8 +71,8 @@ class TestCsvExport:
         expected = self._expected_counts()
         actual_export_path = target.export(counts, export_mode)
 
-        actual: DataFrame = pandas.read_csv(actual_export_path)
-        assert actual.to_dict() == expected
+        actual = pl.read_csv(actual_export_path)
+        assert actual.to_dicts() == expected
         actual_export_path.unlink(missing_ok=True)
 
     @pytest.mark.parametrize("export_mode", [INITIAL_MERGE, MERGE])
@@ -92,20 +91,22 @@ class TestCsvExport:
         assert len(target._counts) == 1 and list(target._counts.values())[0] == 2
         actual_export_path.unlink(missing_ok=True)
 
-    def _expected_counts(self) -> dict:
-        expected = {
-            LEVEL_START_TIME: {0: "2023-01-02 08:00:00"},
-            START_DATE: {0: "2023-01-02"},
-            START_TIME: {0: "08:00:00"},
-            LEVEL_END_TIME: {0: "2023-01-02 08:15:00"},
-            END_DATE: {0: "2023-01-02"},
-            END_TIME: {0: "08:15:00"},
-            LEVEL_CLASSIFICATION: {0: "car"},
-            LEVEL_FLOW: {0: "West --> Ost"},
-            LEVEL_FROM_SECTION: {0: "West"},
-            LEVEL_TO_SECTION: {0: "Ost"},
-            "count": {0: 1},
-        }
+    def _expected_counts(self) -> list[dict]:
+        expected = [
+            {
+                LEVEL_START_TIME: "2023-01-02 08:00:00",
+                START_DATE: "2023-01-02",
+                START_TIME: "08:00:00",
+                LEVEL_END_TIME: "2023-01-02 08:15:00",
+                END_DATE: "2023-01-02",
+                END_TIME: "08:15:00",
+                LEVEL_CLASSIFICATION: "car",
+                LEVEL_FLOW: "West --> Ost",
+                LEVEL_FROM_SECTION: "West",
+                LEVEL_TO_SECTION: "Ost",
+                "count": 1,
+            }
+        ]
 
         return expected
 

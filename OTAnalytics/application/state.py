@@ -1,11 +1,12 @@
 import bisect
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Generic, Optional
+from threading import Lock
+from typing import Generic, Optional
 
-from OTAnalytics.application.analysis.traffic_counting import CountImage
 from OTAnalytics.application.analysis.traffic_counting_specification import (
     CountingEvent,
 )
@@ -248,9 +249,6 @@ class TrackViewState:
         ](default=[])
         self.skip_time = ObservableProperty[SkipTime](DEFAULT_SKIP_TIME)
 
-        self.count_plots = ObservableProperty[list[CountImage]](default=[])
-        self.count_data = ObservableProperty[list](default=[])
-
     def reset(self) -> None:
         """Reset to default settings."""
         self.selected_videos.set([])
@@ -261,8 +259,6 @@ class TrackViewState:
         self.filter_date_active.set(DEFAULT_FILTER_DATE_ACTIVE)
         self.track_offset.set(DEFAULT_TRACK_OFFSET)
         self.skip_time.set(DEFAULT_SKIP_TIME)
-
-        self.count_plots.set([])
 
 
 class LiveImage:
@@ -547,6 +543,9 @@ class TrackImageUpdater(TrackListObserver, SectionListObserver):
         self._section_state = section_state
         self._flow_state = flow_state
         self._plotter = plotter
+        self._lock = Lock()
+        self._updating = False
+        self._update_requested = False
         # React to any relevant changes that should affect the background image
         self._track_view_state.track_offset.register(self._notify_track_offset)
         self._track_view_state.filter_element.register(self._notify_filter_element)
@@ -627,8 +626,31 @@ class TrackImageUpdater(TrackListObserver, SectionListObserver):
     def update_image(self) -> None:
         """
         Updates the current background image with or without tracks and sections.
+
+        An update requested while plotting, e.g. by events created for plotting a
+        layer, does not plot again within the running plot. The image is updated once
+        after the running plot instead.
         """
-        self._track_view_state.background_image.set(self._plotter.plot())
+        with self._lock:
+            if self._updating:
+                self._update_requested = True
+                return
+            self._updating = True
+        try:
+            while True:
+                self._track_view_state.background_image.set(self._plotter.plot())
+                with self._lock:
+                    if not self._update_requested:
+                        # Go idle under the same lock as the check, so that a later
+                        # request is not lost but plots by itself.
+                        self._updating = False
+                        return
+                    self._update_requested = False
+        except BaseException:
+            with self._lock:
+                self._updating = False
+                self._update_requested = False
+            raise
 
 
 class TracksMetadata(TrackListObserver):

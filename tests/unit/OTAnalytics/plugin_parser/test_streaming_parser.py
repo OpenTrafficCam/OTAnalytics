@@ -16,8 +16,8 @@ from OTAnalytics.plugin_datastore.python_track_store import (
     PythonTrackDataset,
     PythonTrackIdSet,
 )
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
 )
 from OTAnalytics.plugin_parser.json_parser import write_json_bz2
 from OTAnalytics.plugin_parser.otvision_parser import (
@@ -93,7 +93,7 @@ class TestStreamOttrkParser:
         detection_parser = PythonDetectionParser(
             calculator,
             mocked_track_repository,
-            ShapelyTrackGeometryDataset.from_track_dataset,
+            PolarsTrackGeometryDataset.from_track_dataset,
             track_length_limit=DEFAULT_TRACK_LENGTH_LIMIT,
         )
         return OttrkParser(detection_parser)
@@ -135,7 +135,7 @@ class TestStreamOttrkParser:
             PythonDetectionParser(
                 calculator,
                 mocked_track_repository,
-                ShapelyTrackGeometryDataset.from_track_dataset,
+                PolarsTrackGeometryDataset.from_track_dataset,
                 track_length_limit=DEFAULT_TRACK_LENGTH_LIMIT,
             )
         )
@@ -209,7 +209,7 @@ class TestStreamOttrkParser:
 
         expected_dataset = PythonTrackDataset.from_list(
             [expected_track],
-            ShapelyTrackGeometryDataset.from_track_dataset,
+            PolarsTrackGeometryDataset.from_track_dataset,
         )
         await assert_track_stream_equals_dataset(expected_dataset, parse_result)
 

@@ -1,9 +1,9 @@
 """Tests for obtaining track and video files from S3 by time selection."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
 from unittest.mock import AsyncMock, Mock
 
 from OTAnalytics.application.key_prefix import S3KeyPrefix

@@ -1,9 +1,9 @@
 import bz2
 import os
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
 from unittest.mock import Mock
 
 import polars as pl
@@ -19,9 +19,6 @@ from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackDataset
 from OTAnalytics.plugin_datastore.python_track_store import PythonTrackDataset
 from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
     PolarsTrackGeometryDataset,
-)
-from OTAnalytics.plugin_datastore.track_geometry_store.shapely_store import (
-    ShapelyTrackGeometryDataset,
 )
 from OTAnalytics.plugin_parser.json_parser import parse_json_bz2
 from OTAnalytics.plugin_track_export.geo.geo_track_writer import (
@@ -69,7 +66,7 @@ def polars_dataset(tracks: list[Track]) -> TrackDataset:
 
 def python_dataset(tracks: list[Track]) -> TrackDataset:
     return PythonTrackDataset.from_list(
-        tracks, ShapelyTrackGeometryDataset.from_track_dataset
+        tracks, PolarsTrackGeometryDataset.from_track_dataset
     )
 
 

@@ -1,8 +1,9 @@
+from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import cached_property
-from typing import Callable, Optional, Sequence
+from typing import Optional, Sequence
 
-from pandas import DataFrame
+from polars import DataFrame
 
 from OTAnalytics.adapter_visualization.color_provider import ColorPaletteProvider
 from OTAnalytics.application.analysis.intersect import TracksIntersectingSections
@@ -50,7 +51,7 @@ from OTAnalytics.plugin_filter.dataframe_filter import DataFrameFilterBuilder
 from OTAnalytics.plugin_intersect.simple_intersect import (
     SimpleTracksIntersectingSections,
 )
-from OTAnalytics.plugin_prototypes.event_visualization import PandasEventProvider
+from OTAnalytics.plugin_prototypes.event_visualization import PolarsEventProvider
 from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     FRAME_OFFSET,
     EventToFlowResolver,
@@ -60,19 +61,13 @@ from OTAnalytics.plugin_prototypes.track_visualization.track_viz import (
     FilterByOccurrence,
     FilterByVideo,
     FlowLayerPlotter,
-    MatplotlibPlotterImplementation,
-    MatplotlibTrackPlotter,
-    NonLegendTrackGeometryPlotter,
-    PandasDataFrameProvider,
-    PandasTrackProvider,
-    PandasTracksOffsetProvider,
     PlotterPrototype,
+    PolarsDataFrameProvider,
+    PolarsTrackProvider,
+    PolarsTracksOffsetProvider,
     SectionLayerPlotter,
-    TrackBoundingBoxPlotter,
-    TrackGeometryPlotter,
     TrackImageFactory,
-    TrackPointPlotter,
-    TrackStartEndPointPlotter,
+    TrackPlotterFactory,
 )
 
 LONG_IN_THE_PAST = datetime(
@@ -91,6 +86,7 @@ MARKERSIZE_EVENT_FRAME = 12
 MARKERSIZE_EVENT_FILTER = 6
 MARKER_EVENT_FILTER = "x"
 MARKER_EVENT_FRAME = "o"
+MARKER_TRACK_POINT = "o"
 
 
 ALPHA_ALL_TRACKS_PLOTTER = 1
@@ -140,10 +136,10 @@ class FilterEndDateProvider(VisualizationTimeProvider):
         return LONG_IN_THE_PAST
 
 
-class TracksNotAssignedToSelection(PandasDataFrameProvider):
+class TracksNotAssignedToSelection(PolarsDataFrameProvider):
     def __init__(
         self,
-        other: PandasDataFrameProvider,
+        other: PolarsDataFrameProvider,
         get_assignments: GetRoadUserAssignments,
         state: FlowState,
         track_repository: TrackRepository,
@@ -169,26 +165,6 @@ class TracksNotAssignedToSelection(PandasDataFrameProvider):
         ).get_data()
 
 
-def create_track_geometry_plotter(
-    pandas_data_provider: PandasDataFrameProvider,
-    color_palette_provider: ColorPaletteProvider,
-    alpha: float,
-    enable_legend: bool,
-) -> MatplotlibPlotterImplementation:
-    if enable_legend:
-        return TrackGeometryPlotter(
-            pandas_data_provider,
-            color_palette_provider,
-            alpha=alpha,
-            enable_legend=enable_legend,
-        )
-    return NonLegendTrackGeometryPlotter(
-        pandas_data_provider,
-        color_palette_provider,
-        alpha=alpha,
-    )
-
-
 class VisualizationBuilder:
     def __init__(
         self,
@@ -202,8 +178,7 @@ class VisualizationBuilder:
         track_image_factory: TrackImageFactory,
         track_id_set_factory: TrackIdSetFactory,
         orthophoto_image: OrthophotoImageProvider,
-        enable_single_legend: bool = True,
-        enable_multi_legend: bool = False,
+        track_plotter_factory: TrackPlotterFactory,
     ) -> None:
         self._datastore = datastore
         self._track_view_state = track_view_state
@@ -213,8 +188,7 @@ class VisualizationBuilder:
         self._track_image_factory = track_image_factory
         self._track_id_set_factory = track_id_set_factory
         self._orthophoto_image = orthophoto_image
-        self._enable_single_legend = enable_single_legend
-        self._enable_multi_legend = enable_multi_legend
+        self._track_plotter_factory = track_plotter_factory
         self._track_repository = datastore._track_repository
         self._section_repository = datastore._section_repository
         self._flow_repository = datastore._flow_repository
@@ -230,20 +204,20 @@ class VisualizationBuilder:
             self._visualization_time_provider, videos_metadata
         )
         self._get_videos = GetVideos(video_repository=self._datastore._video_repository)
-        self._pandas_data_provider: Optional[PandasDataFrameProvider] = None
-        self._pandas_event_data_provider: Optional[PandasDataFrameProvider] = None
-        self._pandas_data_provider_with_offset: Optional[PandasDataFrameProvider] = None
-        self._data_provider_all_filters: Optional[PandasDataFrameProvider] = None
+        self._polars_data_provider: Optional[PolarsDataFrameProvider] = None
+        self._polars_event_data_provider: Optional[PolarsDataFrameProvider] = None
+        self._polars_data_provider_with_offset: Optional[PolarsDataFrameProvider] = None
+        self._data_provider_all_filters: Optional[PolarsDataFrameProvider] = None
         self._data_provider_all_filters_with_offset: Optional[
-            PandasDataFrameProvider
+            PolarsDataFrameProvider
         ] = None
-        self._pandas_event_data_provider_all_filters: Optional[
-            PandasDataFrameProvider
+        self._polars_event_data_provider_all_filters: Optional[
+            PolarsDataFrameProvider
         ] = None
-        self._data_provider_class_filter: Optional[PandasDataFrameProvider] = None
-        self._event_data_provider_class_filter: Optional[PandasDataFrameProvider] = None
+        self._data_provider_class_filter: Optional[PolarsDataFrameProvider] = None
+        self._event_data_provider_class_filter: Optional[PolarsDataFrameProvider] = None
         self._data_provider_class_filter_with_offset: Optional[
-            PandasDataFrameProvider
+            PolarsDataFrameProvider
         ] = None
         self._tracks_intersection_selected_sections: Optional[
             TracksIntersectingSelectedSections
@@ -393,19 +367,9 @@ class VisualizationBuilder:
             self._get_data_provider_all_filters_with_offset(),
             self._color_palette_provider,
             alpha=ALPHA_ALL_TRACKS_PLOTTER,
-            enable_legend=self._enable_single_legend,
         )
         all_tracks_plotter = self._wrap_plotter_with_cache(track_geometry_plotter)
         return all_tracks_plotter
-
-    @cached_property
-    def all_tracks_plotter_implementation(self) -> MatplotlibPlotterImplementation:
-        return create_track_geometry_plotter(
-            self._get_data_provider_all_filters_with_offset(),
-            self._color_palette_provider,
-            alpha=ALPHA_ALL_TRACKS_PLOTTER,
-            enable_legend=self._enable_single_legend,
-        )
 
     def _create_highlight_tracks_intersecting_sections_plotter(self) -> Plotter:
         return self._create_cached_section_layer_plotter(
@@ -413,7 +377,6 @@ class VisualizationBuilder:
                 self._get_tracks_intersecting_sections_filter(),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -424,7 +387,6 @@ class VisualizationBuilder:
                 self._get_tracks_not_intersecting_selected_sections_filter(),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_NOT_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -439,7 +401,6 @@ class VisualizationBuilder:
                 ),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
@@ -458,23 +419,20 @@ class VisualizationBuilder:
                 section_filter,
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_NOT_INTERSECTING_SECTIONS,
-                enable_legend=self._enable_multi_legend,
             ),
             self._section_state,
         )
 
     def _create_highlight_start_end_point_assigned_to_flows_factory(
         self,
-        pandas_data_provider_factory: Callable[[FlowId], PandasDataFrameProvider],
+        polars_data_provider_factory: Callable[[FlowId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[FlowId], Plotter]:
         return lambda flow: self._create_track_start_end_point_plotter(
-            pandas_data_provider_factory(flow),
+            polars_data_provider_factory(flow),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_highlight_start_end_point_assigned_to_flow(
@@ -507,7 +465,6 @@ class VisualizationBuilder:
                 ),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             flow_state,
         )
@@ -527,7 +484,6 @@ class VisualizationBuilder:
                 flows_filter,
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_START_END_POINTS_NOT_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             [],
         )
@@ -546,21 +502,11 @@ class VisualizationBuilder:
             ),
             self._color_palette_provider,
             alpha=ALPHA_HIGHLIGHT_START_END_POINTS,
-            enable_legend=self._enable_multi_legend,
         )
         start_end_point_plotter = self._wrap_plotter_with_cache(
             track_start_end_point_plotter
         )
         return start_end_point_plotter
-
-    @cached_property
-    def start_end_point_plotter_implementation(self) -> MatplotlibPlotterImplementation:
-        return TrackStartEndPointPlotter(
-            self._get_data_provider_class_filter_with_offset(),
-            self._color_palette_provider,
-            alpha=ALPHA_HIGHLIGHT_START_END_POINTS,
-            enable_legend=self._enable_multi_legend,
-        )
 
     def _create_highlight_tracks_assigned_to_flows_plotter(
         self, flow_state: FlowState, get_assignments: GetRoadUserAssignments
@@ -573,7 +519,6 @@ class VisualizationBuilder:
                 ),
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             flow_state,
         )
@@ -593,7 +538,6 @@ class VisualizationBuilder:
                 flows_filter,
                 self._color_palette_provider,
                 alpha=ALPHA_HIGHLIGHT_TRACKS_NOT_ASSIGNED_TO_FLOWS,
-                enable_legend=self._enable_multi_legend,
             ),
             [],
         )
@@ -604,62 +548,62 @@ class VisualizationBuilder:
         self._track_view_state.track_offset.register(invalidate)
         return cached_plotter
 
-    def _get_event_data_provider_class_filter(self) -> PandasDataFrameProvider:
+    def _get_event_data_provider_class_filter(self) -> PolarsDataFrameProvider:
         if not self._event_data_provider_class_filter:
             self._event_data_provider_class_filter = (
                 self._build_filter_by_classification(
-                    self._get_pandas_event_data_provider()
+                    self._get_polars_event_data_provider()
                 )
             )
         return self._event_data_provider_class_filter
 
-    def _get_event_data_provider_all_filters(self) -> PandasDataFrameProvider:
-        if not self._pandas_event_data_provider_all_filters:
-            self._pandas_event_data_provider_all_filters = self._create_all_filters(
-                self._get_pandas_event_data_provider()
+    def _get_event_data_provider_all_filters(self) -> PolarsDataFrameProvider:
+        if not self._polars_event_data_provider_all_filters:
+            self._polars_event_data_provider_all_filters = self._create_all_filters(
+                self._get_polars_event_data_provider()
             )
-        return self._pandas_event_data_provider_all_filters
+        return self._polars_event_data_provider_all_filters
 
-    def _get_data_provider_class_filter(self) -> PandasDataFrameProvider:
+    def _get_data_provider_class_filter(self) -> PolarsDataFrameProvider:
         if not self._data_provider_class_filter:
             self._data_provider_class_filter = self._build_filter_by_classification(
-                self._get_pandas_data_provider()
+                self._get_polars_data_provider()
             )
         return self._data_provider_class_filter
 
-    def _get_data_provider_class_filter_with_offset(self) -> PandasDataFrameProvider:
+    def _get_data_provider_class_filter_with_offset(self) -> PolarsDataFrameProvider:
         if not self._data_provider_class_filter_with_offset:
             self._data_provider_class_filter_with_offset = (
                 self._build_filter_by_classification(
-                    self._get_pandas_data_provider_with_offset()
+                    self._get_polars_data_provider_with_offset()
                 )
             )
         return self._data_provider_class_filter_with_offset
 
-    def _get_data_provider_all_filters(self) -> PandasDataFrameProvider:
+    def _get_data_provider_all_filters(self) -> PolarsDataFrameProvider:
         if not self._data_provider_all_filters:
             self._data_provider_all_filters = self._create_all_filters(
-                self._get_pandas_data_provider()
+                self._get_polars_data_provider()
             )
         return self._data_provider_all_filters
 
-    def _get_data_provider_all_filters_with_offset(self) -> PandasDataFrameProvider:
+    def _get_data_provider_all_filters_with_offset(self) -> PolarsDataFrameProvider:
         if not self._data_provider_all_filters_with_offset:
             self._data_provider_all_filters_with_offset = self._create_all_filters(
-                self._get_pandas_data_provider_with_offset()
+                self._get_polars_data_provider_with_offset()
             )
         return self._data_provider_all_filters_with_offset
 
     def _create_all_filters(
-        self, data_provider: PandasDataFrameProvider
-    ) -> PandasDataFrameProvider:
+        self, data_provider: PolarsDataFrameProvider
+    ) -> PolarsDataFrameProvider:
         return self._build_filter_by_classification(
             self._create_filter_by_occurrence(data_provider)
         )
 
     def _create_filter_by_occurrence(
-        self, data_provider: PandasDataFrameProvider
-    ) -> PandasDataFrameProvider:
+        self, data_provider: PolarsDataFrameProvider
+    ) -> PolarsDataFrameProvider:
         return FilterByOccurrence(
             data_provider,
             self._track_view_state,
@@ -671,7 +615,7 @@ class VisualizationBuilder:
 
     def _get_tracks_not_intersecting_selected_sections_filter(
         self,
-    ) -> Callable[[SectionId], PandasDataFrameProvider]:
+    ) -> Callable[[SectionId], PolarsDataFrameProvider]:
         return lambda section: FilterById(
             self._get_data_provider_all_filters_with_offset(),
             TracksNotIntersectingSelection(
@@ -686,22 +630,22 @@ class VisualizationBuilder:
         )
 
     def _build_filter_by_classification(
-        self, data_provider: PandasDataFrameProvider
-    ) -> PandasDataFrameProvider:
+        self, data_provider: PolarsDataFrameProvider
+    ) -> PolarsDataFrameProvider:
         return FilterByClassification(
             data_provider,
             self._track_view_state,
             self._create_dataframe_filter_builder(),
         )
 
-    def _get_pandas_data_provider_with_offset(self) -> PandasDataFrameProvider:
-        if not self._pandas_data_provider_with_offset:
-            self._pandas_data_provider_with_offset = (
-                self._wrap_pandas_track_offset_provider(
-                    self._get_pandas_data_provider()
+    def _get_polars_data_provider_with_offset(self) -> PolarsDataFrameProvider:
+        if not self._polars_data_provider_with_offset:
+            self._polars_data_provider_with_offset = (
+                self._wrap_polars_track_offset_provider(
+                    self._get_polars_data_provider()
                 )
             )
-        return self._pandas_data_provider_with_offset
+        return self._polars_data_provider_with_offset
 
     def _wrap_plotter_with_cache(self, other: Plotter) -> Plotter:
         """
@@ -714,82 +658,74 @@ class VisualizationBuilder:
         self._track_view_state.track_offset.register(invalidate)
         return cached_plotter
 
-    def _get_pandas_data_provider(self) -> PandasDataFrameProvider:
+    def _get_polars_data_provider(self) -> PolarsDataFrameProvider:
         dataframe_filter_builder = self._create_dataframe_filter_builder()
-        if not self._pandas_data_provider:
-            self._pandas_data_provider = PandasTrackProvider(
+        if not self._polars_data_provider:
+            self._polars_data_provider = PolarsTrackProvider(
                 self._track_repository,
                 dataframe_filter_builder,
                 self._pulling_progressbar_builder,
             )
-        return self._pandas_data_provider
+        return self._polars_data_provider
 
-    def _get_pandas_event_data_provider(self) -> PandasDataFrameProvider:
+    def _get_polars_event_data_provider(self) -> PolarsDataFrameProvider:
         dataframe_filter_builder = self._create_dataframe_filter_builder()
-        if not self._pandas_event_data_provider:
-            self._pandas_event_data_provider = PandasEventProvider(
+        if not self._polars_event_data_provider:
+            self._polars_event_data_provider = PolarsEventProvider(
                 self._event_repository,
                 dataframe_filter_builder,
                 self._pulling_progressbar_builder,
             )
-        return self._pandas_event_data_provider
+        return self._polars_event_data_provider
 
-    def _wrap_pandas_track_offset_provider(
-        self, other: PandasDataFrameProvider
-    ) -> PandasDataFrameProvider:
-        return PandasTracksOffsetProvider(other, self._track_view_state)
+    def _wrap_polars_track_offset_provider(
+        self, other: PolarsDataFrameProvider
+    ) -> PolarsDataFrameProvider:
+        return PolarsTracksOffsetProvider(other, self._track_view_state)
 
     def _create_track_geometry_plotter(
         self,
-        pandas_data_provider: PandasDataFrameProvider,
+        polars_data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Plotter:
-        track_plotter = MatplotlibTrackPlotter(
-            create_track_geometry_plotter(
-                pandas_data_provider, color_palette_provider, alpha, enable_legend
-            ),
-            track_image_factory=self._track_image_factory,
+        track_plotter = self._track_plotter_factory.create_track_geometry_plotter(
+            polars_data_provider, color_palette_provider, alpha
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
 
     def _create_track_start_end_point_data_provider(
         self,
-        pandas_data_provider: PandasDataFrameProvider,
+        polars_data_provider: PolarsDataFrameProvider,
         id_filter: Optional[TrackIdProvider] = None,
     ) -> FilterById:
         return FilterById(
-            pandas_data_provider,
+            polars_data_provider,
             id_filter=TracksOverlapOccurrenceWindow(
                 other=id_filter,
                 track_repository=self._track_repository,
                 track_view_state=self._track_view_state,
-                track_id_set_factory=self._track_id_set_factory,
             ),
         )
 
     def _create_track_start_end_point_plotter(
         self,
-        data_provider: PandasDataFrameProvider,
+        data_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Plotter:
-        track_plotter = MatplotlibTrackPlotter(
-            TrackStartEndPointPlotter(
+        track_plotter = (
+            self._track_plotter_factory.create_track_start_end_point_plotter(
                 data_provider,
                 color_palette_provider,
-                enable_legend=enable_legend,
                 alpha=alpha,
-            ),
-            track_image_factory=self._track_image_factory,
+            )
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
 
     def _get_tracks_intersecting_sections_filter(
         self,
-    ) -> Callable[[SectionId], PandasDataFrameProvider]:
+    ) -> Callable[[SectionId], PolarsDataFrameProvider]:
         return lambda section: FilterById(
             self._get_data_provider_all_filters_with_offset(),
             TracksIntersectingGivenSections(
@@ -802,16 +738,14 @@ class VisualizationBuilder:
 
     def _create_highlight_tracks_intersecting_section_factory(
         self,
-        pandas_data_provider_factory: Callable[[SectionId], PandasDataFrameProvider],
+        polars_data_provider_factory: Callable[[SectionId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[SectionId], Plotter]:
         return lambda section: self._create_track_geometry_plotter(
-            pandas_data_provider_factory(section),
+            polars_data_provider_factory(section),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_cached_section_layer_plotter(
@@ -832,12 +766,12 @@ class VisualizationBuilder:
 
     def _create_tracks_start_end_point_intersecting_given_sections_filter(
         self,
-        pandas_data_provider: PandasDataFrameProvider,
+        polars_data_provider: PolarsDataFrameProvider,
         tracks_intersecting_sections: TracksIntersectingSections,
         get_sections_by_id: GetSectionsById,
-    ) -> Callable[[SectionId], PandasDataFrameProvider]:
+    ) -> Callable[[SectionId], PolarsDataFrameProvider]:
         return lambda section: FilterById(
-            pandas_data_provider,
+            polars_data_provider,
             id_filter=TracksOverlapOccurrenceWindow(
                 other=TracksIntersectingGivenSections(
                     {section},
@@ -847,49 +781,44 @@ class VisualizationBuilder:
                 ),
                 track_repository=self._track_repository,
                 track_view_state=self._track_view_state,
-                track_id_set_factory=self._track_id_set_factory,
             ),
         )
 
     def _create_start_end_point_intersecting_section_factory(
         self,
-        pandas_data_provider_factory: Callable[[SectionId], PandasDataFrameProvider],
+        polars_data_provider_factory: Callable[[SectionId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[SectionId], Plotter]:
         return lambda section: self._create_track_start_end_point_plotter(
-            pandas_data_provider_factory(section),
+            polars_data_provider_factory(section),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_start_end_point_tracks_not_intersecting_sections_plotter(
         self,
         tracks_not_intersecting_sections: TracksNotIntersectingSelection,
-        pandas_track_provider: PandasDataFrameProvider,
+        polars_track_provider: PolarsDataFrameProvider,
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Plotter:
         return self._create_track_start_end_point_plotter(
             self._create_track_start_end_point_data_provider(
-                pandas_track_provider, tracks_not_intersecting_sections
+                polars_track_provider, tracks_not_intersecting_sections
             ),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_tracks_start_end_point_not_intersecting_given_sections_filter(
         self,
-        pandas_data_provider: PandasDataFrameProvider,
+        polars_data_provider: PolarsDataFrameProvider,
         tracks_intersecting_sections: TracksIntersectingSections,
         get_sections_by_id: GetSectionsById,
-    ) -> Callable[[SectionId], PandasDataFrameProvider]:
+    ) -> Callable[[SectionId], PolarsDataFrameProvider]:
         return lambda section: FilterById(
-            pandas_data_provider,
+            polars_data_provider,
             id_filter=TracksOverlapOccurrenceWindow(
                 other=TracksNotIntersectingSelection(
                     TracksIntersectingGivenSections(
@@ -902,17 +831,16 @@ class VisualizationBuilder:
                 ),
                 track_repository=self._track_repository,
                 track_view_state=self._track_view_state,
-                track_id_set_factory=self._track_id_set_factory,
             ),
         )
 
     def _create_tracks_assigned_to_flows_filter(
         self,
-        pandas_data_provider: PandasDataFrameProvider,
+        polars_data_provider: PolarsDataFrameProvider,
         get_assignments: GetRoadUserAssignments,
-    ) -> Callable[[FlowId], PandasDataFrameProvider]:
+    ) -> Callable[[FlowId], PolarsDataFrameProvider]:
         return lambda flow: FilterById(
-            pandas_data_provider,
+            polars_data_provider,
             TracksAssignedToGivenFlows(
                 get_assignments,
                 [flow],
@@ -922,16 +850,14 @@ class VisualizationBuilder:
 
     def _create_highlight_tracks_assigned_to_flows_factory(
         self,
-        pandas_data_provider_factory: Callable[[FlowId], PandasDataFrameProvider],
+        polars_data_provider_factory: Callable[[FlowId], PolarsDataFrameProvider],
         color_palette_provider: ColorPaletteProvider,
         alpha: float,
-        enable_legend: bool,
     ) -> Callable[[FlowId], Plotter]:
         return lambda flow: self._create_track_geometry_plotter(
-            pandas_data_provider_factory(flow),
+            polars_data_provider_factory(flow),
             color_palette_provider,
             alpha,
-            enable_legend,
         )
 
     def _create_highlight_tracks_assigned_to_flow(
@@ -953,11 +879,11 @@ class VisualizationBuilder:
 
     def _create_tracks_not_assigned_to_flows_filter(
         self,
-        pandas_data_provider: PandasDataFrameProvider,
+        polars_data_provider: PolarsDataFrameProvider,
         get_assignments: GetRoadUserAssignments,
-    ) -> Callable[[FlowId], PandasDataFrameProvider]:
+    ) -> Callable[[FlowId], PolarsDataFrameProvider]:
         return lambda flow: FilterById(
-            pandas_data_provider,
+            polars_data_provider,
             TracksNotIntersectingSelection(
                 TracksAssignedToGivenFlows(
                     get_assignments,
@@ -982,70 +908,58 @@ class VisualizationBuilder:
     def _create_track_bounding_box_plotter(
         self,
     ) -> Plotter:
-        track_plotter = MatplotlibTrackPlotter(
-            TrackBoundingBoxPlotter(
-                FilterByFrame(
-                    FilterByVideo(
-                        self._get_data_provider_class_filter(),
-                        self._get_current_video,
-                    ),
-                    ConstantOffsetFrameNumber(self._get_current_frame, FRAME_OFFSET),
+        track_plotter = self._track_plotter_factory.create_track_bounding_box_plotter(
+            FilterByFrame(
+                FilterByVideo(
+                    self._get_data_provider_class_filter(),
+                    self._get_current_video,
                 ),
-                self._color_palette_provider,
-                self._track_view_state,
-                alpha=ALPHA_BOUNDING_BOX,
-                linewidth=LINEWIDTH_BOUNDING_BOX,
+                ConstantOffsetFrameNumber(self._get_current_frame, FRAME_OFFSET),
             ),
-            track_image_factory=self._track_image_factory,
+            self._color_palette_provider,
+            alpha=ALPHA_BOUNDING_BOX,
+            linewidth=LINEWIDTH_BOUNDING_BOX,
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
 
     def _create_track_point_plotter(self) -> Plotter:
-        track_plotter = MatplotlibTrackPlotter(
-            TrackPointPlotter(
-                FilterByFrame(
-                    FilterByVideo(
-                        self._get_data_provider_class_filter_with_offset(),
-                        self._get_current_video,
-                    ),
-                    ConstantOffsetFrameNumber(self._get_current_frame, FRAME_OFFSET),
+        track_plotter = self._track_plotter_factory.create_track_point_plotter(
+            FilterByFrame(
+                FilterByVideo(
+                    self._get_data_provider_class_filter_with_offset(),
+                    self._get_current_video,
                 ),
-                self._color_palette_provider,
-                alpha=ALPHA_BOUNDING_BOX,
-                markersize=MARKERSIZE_TRACK_POINT,
+                ConstantOffsetFrameNumber(self._get_current_frame, FRAME_OFFSET),
             ),
-            track_image_factory=self._track_image_factory,
+            self._color_palette_provider,
+            alpha=ALPHA_BOUNDING_BOX,
+            markersize=MARKERSIZE_TRACK_POINT,
+            marker=MARKER_TRACK_POINT,
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
 
     def _create_event_point_plotter_frame(self) -> Plotter:
-        track_plotter = MatplotlibTrackPlotter(
-            TrackPointPlotter(
-                FilterByFrame(
-                    FilterByVideo(
-                        self._get_event_data_provider_class_filter(),
-                        self._get_current_video,
-                    ),
-                    ConstantOffsetFrameNumber(self._get_current_frame, FRAME_OFFSET),
+        track_plotter = self._track_plotter_factory.create_track_point_plotter(
+            FilterByFrame(
+                FilterByVideo(
+                    self._get_event_data_provider_class_filter(),
+                    self._get_current_video,
                 ),
-                self._color_palette_provider,
-                alpha=ALPHA_BOUNDING_BOX,
-                marker=MARKER_EVENT_FRAME,
-                markersize=MARKERSIZE_EVENT_FRAME,
+                ConstantOffsetFrameNumber(self._get_current_frame, FRAME_OFFSET),
             ),
-            track_image_factory=self._track_image_factory,
+            self._color_palette_provider,
+            alpha=ALPHA_BOUNDING_BOX,
+            markersize=MARKERSIZE_EVENT_FRAME,
+            marker=MARKER_EVENT_FRAME,
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
 
     def _create_event_point_plotter_filter(self) -> Plotter:
-        track_plotter = MatplotlibTrackPlotter(
-            TrackPointPlotter(
-                self._get_event_data_provider_all_filters(),
-                self._color_palette_provider,
-                alpha=ALPHA_BOUNDING_BOX,
-                marker=MARKER_EVENT_FILTER,
-                markersize=MARKERSIZE_EVENT_FILTER,
-            ),
-            track_image_factory=self._track_image_factory,
+        track_plotter = self._track_plotter_factory.create_track_point_plotter(
+            self._get_event_data_provider_all_filters(),
+            self._color_palette_provider,
+            alpha=ALPHA_BOUNDING_BOX,
+            markersize=MARKERSIZE_EVENT_FILTER,
+            marker=MARKER_EVENT_FILTER,
         )
         return PlotterPrototype(self._track_view_state, track_plotter)
