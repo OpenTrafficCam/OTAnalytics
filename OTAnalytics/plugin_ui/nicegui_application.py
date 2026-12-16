@@ -210,7 +210,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             workspace=self.workspace,
             visualization_filters=self.visualization_filters,
             visualization_layers=self.visualization_layers,
-            status_bar=self.track_statistic_form,
+            track_statistics=self.track_statistic_form,
             assignment_status=self.assignment_status,
         )
         self.preload_project()
