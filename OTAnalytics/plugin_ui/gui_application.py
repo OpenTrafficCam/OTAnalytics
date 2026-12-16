@@ -128,6 +128,16 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
         self.reset_application.register(self._reset_layers)
         self.reset_application.register(self.view_model.on_application_reset)
         self.reset_application.register(self.view_model.update_remark_view)
+        # Before every observer of events that reads the assignments, like the
+        # track statistics: otherwise they read the assignments of the events
+        # before the change.
+        self.event_repository.register_observer(
+            self.remove_assignments_of_removed_events
+        )
+        self.event_repository.register_observer(self.get_all_assignments.notify_events)
+        self.flow_repository.register_flows_observer(
+            self.clear_assignments_on_changed_flows
+        )
         self.event_repository.register_observer(self.track_image_updater.notify_events)
         self.event_repository.register_observer(self.view_model.update_track_statistics)
         self.load_otflow.register(self.file_state.last_saved_config.set)
@@ -147,15 +157,6 @@ class OtAnalyticsGuiApplicationStarter(BaseOtAnalyticsApplicationStarter):
         layer_groups, layers = self.layers
         for group in layer_groups:
             group.register(self.track_image_updater.notify_layers)
-
-        # configure assignment repository update on flow and event changes
-        self.event_repository.register_observer(
-            self.remove_assignments_of_removed_events
-        )
-        self.event_repository.register_observer(self.get_all_assignments.notify_events)
-        self.flow_repository.register_flows_observer(
-            self.clear_assignments_on_changed_flows
-        )
 
     @cached_property
     def view_model(self) -> DummyViewModel:

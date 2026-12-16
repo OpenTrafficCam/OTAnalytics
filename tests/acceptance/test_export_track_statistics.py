@@ -76,11 +76,12 @@ def test_export_track_statistics(
     compare_csv_files(output_path, reference_path)
 
     # The tiles show the numbers of the reference file: 3968 tracks, none of
-    # them inside a cutting section, so there is no share to show.
+    # them inside a cutting section, so there is no share to show. 3 of the
+    # tracks assigned to flows have to be validated, as the cli reports, too.
     expect(track_statistics_tile(page, MARKER_ALL_TRACKS)).to_have_text(
         f"3{THIN_SPACE}968"
     )
     expect(track_statistics_tile(page, MARKER_INSIDE)).to_have_text("inside 0")
     expect(track_statistics_tile(page, MARKER_ASSIGNED)).to_have_text(NO_VALUE)
-    expect(track_statistics_tile(page, MARKER_TO_VALIDATE)).to_have_text("0")
+    expect(track_statistics_tile(page, MARKER_TO_VALIDATE)).to_have_text("3")
     expect(track_statistics_tile(page, MARKER_SIMULTANEOUS_EVENTS)).to_have_text("0")
