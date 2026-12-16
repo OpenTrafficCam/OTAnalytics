@@ -143,6 +143,7 @@ from OTAnalytics.domain.orthophoto import Orthophoto, OrthophotoError
 from OTAnalytics.domain.section import (
     COORDINATES,
     ID,
+    NAME,
     Area,
     LineSection,
     Section,
@@ -360,6 +361,7 @@ class DummyViewModel(
         self._name_generator = name_generator
         self._event_list_export_formats = event_list_export_formats
         self._show_svz = show_svz
+        self._auto_assignment = True
         self._add_new_section = add_new_section
         self._update_section_coordinates = update_section_coordinates
         self._window: Optional[AbstractMainWindow] = None
@@ -1245,6 +1247,7 @@ class DummyViewModel(
                 is_area_section=self._is_area_section(
                     self._application.get_section_for(SectionId(section[ID]))
                 ),
+                text=section[NAME],
             )
 
     def _draw_arrow_for_selected_flows(self) -> None:
@@ -1263,6 +1266,7 @@ class DummyViewModel(
                         start_refpt_calculator=start_refpt_calculator,
                         end_refpt_calculator=end_refpt_calculator,
                         tags=[LINE_SECTION],
+                        flow_id=flow.id,
                     )
 
     def _get_section_refpt_calculator(
@@ -1487,6 +1491,16 @@ class DummyViewModel(
                 initial_position=position,
                 message_type=MessageType.WARNING,
             )
+
+    def set_auto_assignment(self, enabled: bool) -> None:
+        self._auto_assignment = enabled
+
+    def get_auto_assignment(self) -> bool:
+        return self._auto_assignment
+
+    def assign_tracks(self) -> None:
+        self._application.create_events()
+        self.notify_flows(self.get_all_flow_ids())
 
     def create_events(self) -> None:
         logger().info("Creating events")

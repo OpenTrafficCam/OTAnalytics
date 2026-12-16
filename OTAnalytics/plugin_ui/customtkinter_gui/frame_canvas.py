@@ -10,6 +10,7 @@ from OTAnalytics.adapter_ui.abstract_frame_canvas import AbstractFrameCanvas
 from OTAnalytics.adapter_ui.flow_adapter import SectionRefPointCalculator
 from OTAnalytics.adapter_ui.view_model import ViewModel
 from OTAnalytics.application.logger import logger
+from OTAnalytics.domain.flow import FlowId
 from OTAnalytics.domain.section import Section
 from OTAnalytics.domain.track import TrackImage
 from OTAnalytics.plugin_ui.customtkinter_gui.abstract_ctk_canvas import (
@@ -151,6 +152,7 @@ class CanvasBackground(AbstractCTkCanvas):
         end_refpt_calculator: SectionRefPointCalculator,
         arrow_style: dict | None = None,
         tags: list[str] | None = None,
+        flow_id: FlowId | None = None,
     ) -> None:
         ArrowPainter(self).draw(
             start_section=start_section,
