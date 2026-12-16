@@ -25,11 +25,10 @@ keywords = ["OpenTrafficCam", "Traffic Analysis", "Traffic Counting", "Trajector
 dependencies = [
     "aioboto3==15.5.0",
     "av==19.0.2",
-    "customtkinter==5.2.2",
     "fastapi==0.163.1",
     "ijson==3.6.0",
     "more-itertools==10.7.0",
-    "nicegui==4.0.0",
+    "nicegui[native]==4.0.0",
     "numpy==2.1.1",
     "opencv-python-headless==5.0.0.93",
     "openpyxl==3.1.5",
@@ -46,8 +45,12 @@ dependencies = [
     "uvicorn==0.54.0",
 ]
 
+[project.optional-dependencies]
+ctk = ["customtkinter==5.2.2"]
+
 [dependency-groups]
 dev = [
+    "customtkinter==5.2.2",
     "interrogate==1.7.0",
     "isort==8.0.0",
     "minio==7.2.20",
