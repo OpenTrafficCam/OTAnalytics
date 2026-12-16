@@ -27,7 +27,7 @@ class TestSelectOutputDirectory:
         picker.assert_not_called()
         _, kwargs = window.create_file_dialog.call_args
         assert kwargs["dialog_type"] == webview.FileDialog.FOLDER
-        assert kwargs["directory"] == "/start"
+        assert kwargs["directory"] == str(Path("/start"))
 
     async def test_native_mode_cancel_keeps_directory(self) -> None:
         callback = Mock()

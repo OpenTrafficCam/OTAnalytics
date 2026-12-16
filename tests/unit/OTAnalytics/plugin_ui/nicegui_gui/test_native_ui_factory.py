@@ -127,7 +127,7 @@ class TestAskForSaveFilePath:
 
         _, kwargs = main_window.create_file_dialog.call_args
         assert kwargs["dialog_type"] == webview.FileDialog.SAVE
-        assert kwargs["directory"] == "/d"
+        assert kwargs["directory"] == str(Path("/d"))
         assert kwargs["save_filename"] == "out.csv"
 
     async def test_appends_default_extension(self, main_window: Mock) -> None:
