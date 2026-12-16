@@ -5,7 +5,10 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 import webview
 from nicegui import app
+from webview.util import parse_file_type
 
+from OTAnalytics.adapter_ui.local_file_providers import ORTHOPHOTO_FILE_TYPES
+from OTAnalytics.application.config import SUPPORTED_VIDEO_FILE_TYPES
 from OTAnalytics.plugin_ui.nicegui_gui.native_ui_factory import (
     NativeUiFactory,
     to_pywebview_file_types,
@@ -20,6 +23,9 @@ def main_window() -> Iterator[Mock]:
         yield window
 
 
+BASE_DIRECTORY = Path("/base")
+
+
 def create_target() -> NativeUiFactory:
     return NativeUiFactory(
         Mock(),
@@ -27,6 +33,7 @@ def create_target() -> NativeUiFactory:
         get_counting_event=Mock(),
         get_save_name=Mock(),
         get_save_suffix=Mock(),
+        base_directory=BASE_DIRECTORY,
     )
 
 
@@ -42,6 +49,22 @@ class TestToPywebviewFileTypes:
     def test_dot_extension(self) -> None:
         assert to_pywebview_file_types([("Flow", ".otflow")]) == ("Flow (*.otflow)",)
 
+    @pytest.mark.parametrize(
+        "filetypes",
+        [
+            ORTHOPHOTO_FILE_TYPES,
+            [("video file", SUPPORTED_VIDEO_FILE_TYPES)],
+            [("tracks file", "*.ottrk")],
+            [("otconfig file", "*.otconfig")],
+        ],
+    )
+    def test_pywebview_accepts_the_filters_of_the_application(
+        self, filetypes: list[tuple[str, str | list[str]]]
+    ) -> None:
+        """pywebview fails the dialog without an answer on an invalid filter."""
+        for file_type in to_pywebview_file_types(filetypes):
+            parse_file_type(file_type)
+
 
 class TestAskOpenFilename:
     async def test_returns_chosen_file(self, main_window: Mock) -> None:
@@ -56,6 +79,7 @@ class TestAskOpenFilename:
         assert kwargs["dialog_type"] == webview.FileDialog.OPEN
         assert kwargs["allow_multiple"] is False
         assert kwargs["file_types"] == ("Flow (*.otflow)",)
+        assert kwargs["directory"] == str(BASE_DIRECTORY)
 
     async def test_cancel_returns_empty_string(self, main_window: Mock) -> None:
         result = await create_target().askopenfilename(
@@ -77,6 +101,12 @@ class TestAskOpenFilenames:
         _, kwargs = main_window.create_file_dialog.call_args
         assert kwargs["dialog_type"] == webview.FileDialog.OPEN
         assert kwargs["allow_multiple"] is True
+
+    async def test_starts_in_file_picker_directory(self, main_window: Mock) -> None:
+        await create_target().askopenfilenames("title", [("Tracks", "*.ottrk")])
+
+        _, kwargs = main_window.create_file_dialog.call_args
+        assert kwargs["directory"] == str(BASE_DIRECTORY)
 
     async def test_cancel_returns_no_files(self, main_window: Mock) -> None:
         result = await create_target().askopenfilenames(

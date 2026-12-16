@@ -1,5 +1,6 @@
 """UI factory for the native window: uses the operating system's file dialogs."""
 
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -12,12 +13,17 @@ FileTypes = Iterable[tuple[str, str | list[str] | tuple[str, ...]]]
 
 
 def to_pywebview_file_types(filetypes: FileTypes) -> tuple[str, ...]:
-    """Convert tkinter-like file types to pywebview's 'Description (*.a;*.b)'."""
+    """Convert tkinter-like file types to pywebview's 'Description (*.a;*.b)'.
+
+    pywebview only accepts letters, digits, underscores and spaces in the
+    description and fails the dialog without an answer otherwise.
+    """
     converted: list[str] = []
     for description, patterns in filetypes:
         pattern_list = [patterns] if isinstance(patterns, str) else list(patterns)
         globs = [f"*.{pattern.lstrip('*').lstrip('.')}" for pattern in pattern_list]
-        converted.append(f"{description} ({';'.join(globs)})")
+        label = re.sub(r"[^\w ]", "", description).strip() or "Files"
+        converted.append(f"{label} ({';'.join(globs)})")
     return tuple(converted)
 
 
@@ -40,6 +46,7 @@ class NativeUiFactory(NiceGuiUiFactory):
 
         result = await _create_file_dialog(
             dialog_type=webview.FileDialog.OPEN,
+            directory=str(self._base_directory),
             allow_multiple=False,
             file_types=to_pywebview_file_types(filetypes),
         )
@@ -57,6 +64,7 @@ class NativeUiFactory(NiceGuiUiFactory):
 
         result = await _create_file_dialog(
             dialog_type=webview.FileDialog.OPEN,
+            directory=str(self._base_directory),
             allow_multiple=True,
             file_types=to_pywebview_file_types(filetypes),
         )
