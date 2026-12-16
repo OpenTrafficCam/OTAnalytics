@@ -219,6 +219,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             layout_components=NiceguiLayoutComponents(self.header_bar),
             hostname=DEFAULT_HOSTNAME,
             port=DEFAULT_PORT,
+            native=not self.run_config.start_webui,
         )
 
     def preload_project(self) -> None:
