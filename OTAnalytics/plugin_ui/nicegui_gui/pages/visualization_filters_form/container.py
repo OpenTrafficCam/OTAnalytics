@@ -441,6 +441,10 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
         self._step_frames: ui.button | None = None
         self._timeline_window: ui.element | None = None
         self._timeline_ticks: ui.row | None = None
+        # Mirrors the state's `filter_date_active`, which the view model reports
+        # through `enable_filter_by_date_button` and `disable_filter_by_date_button`.
+        self._filter_by_date_active = False
+        self._showing_filter_by_date_active = False
         self._introduce_to_viewmodel()
         self._frames_to_skip = 0
         self._seconds_to_skip = 0
@@ -449,7 +453,7 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
             label_text="",
             initial_value=False,
             marker=MARKER_FILTER_BY_DATE_CHECKBOX,
-            on_value_change=lambda e: self.change_button_date(e.value),
+            on_value_change=self._on_filter_by_date_checkbox_change,
         )
         self._filter_by_date_popup = FilterDateRangeForm(
             self._resource_manager, self._viewmodel
@@ -512,6 +516,9 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
             )
         self._filter_by_date_button_left.disable()
         self._filter_by_date_button_right.disable()
+        # The date filter may have been enabled before the page was built.
+        if self._filter_by_date_active:
+            self.enable_filter_by_date_button()
 
     def _build_step_groups(self) -> None:
         """Event, seconds and frames, each between its previous and next button.
@@ -613,6 +620,26 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
         element.mark(marker)
         element.props(f"{TestIdAttributes.DATA_TESTID}={marker}")
 
+    def _on_filter_by_date_checkbox_change(
+        self, event: ValueChangeEventArguments
+    ) -> None:
+        if self._showing_filter_by_date_active:
+            # The view model told us the state; reporting it back would enable
+            # the filter again and restore the previous date range over the
+            # one just set, e.g. the default range of the next event.
+            return
+        self.change_button_date(event.value)
+
+    def _show_filter_by_date_active(self, active: bool) -> None:
+        self._filter_by_date_active = active
+        if self._filter_by_date_button is None:
+            return
+        self._showing_filter_by_date_active = True
+        try:
+            self._filter_by_date_checkbox.set_value(active)
+        finally:
+            self._showing_filter_by_date_active = False
+
     def change_button_date(self, checkbox_status: bool) -> None:
         if checkbox_status:
             self._viewmodel.enable_filter_track_by_date()
@@ -661,6 +688,7 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
         """The class legend on the canvas shows the state of the class filter."""
 
     def enable_filter_by_date_button(self) -> None:
+        self._show_filter_by_date_active(True)
         for button in self._date_buttons():
             button.enable()
         # Called once tracks are loaded, so their detections are known.
@@ -670,6 +698,7 @@ class VisualizationFiltersForm(AbstractFrameFilter, ButtonForm):
         """The class legend on the canvas shows the state of the class filter."""
 
     def disable_filter_by_date_button(self) -> None:
+        self._show_filter_by_date_active(False)
         self.set_inactive_color_on_filter_by_date_button()
         for button in self._date_buttons():
             button.disable()
