@@ -135,6 +135,27 @@ class TestAskForSaveFilePath:
 
         assert await self.ask() == Path("/d/out.csv")
 
+    async def test_appends_default_extension_to_unknown_suffix(
+        self, main_window: Mock
+    ) -> None:
+        """As in browser mode, the typed name is kept and the extension added."""
+        main_window.create_file_dialog.return_value = "/d/my.project"
+
+        assert await self.ask() == Path("/d/my.project.csv")
+
+    async def test_keeps_other_allowed_extension(self, main_window: Mock) -> None:
+        main_window.create_file_dialog.return_value = "/d/x.otflow"
+
+        result = await create_target().ask_for_save_file_path(
+            "title",
+            [("Flow", "*.otflow"), ("Config", "*.otconfig")],
+            ".otconfig",
+            "out",
+            Path("/d"),
+        )
+
+        assert result == Path("/d/x.otflow")
+
     async def test_accepts_tuple_result(self, main_window: Mock) -> None:
         main_window.create_file_dialog.return_value = ("/d/x.csv",)
 

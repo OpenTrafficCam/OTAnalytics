@@ -95,6 +95,8 @@ class NativeUiFactory(NiceGuiUiFactory):
         if not result:
             return Path("")
         path = Path(result if isinstance(result, str) else result[0])
-        if not path.suffix:
-            path = path.with_suffix(defaultextension)
+        allowed = [f".{pattern.lstrip('*').lstrip('.')}" for _, pattern in filetypes]
+        if not any(path.name.endswith(extension) for extension in allowed):
+            # As in browser mode: keep the typed name, add the extension.
+            path = path.with_name(path.name + defaultextension)
         return path
