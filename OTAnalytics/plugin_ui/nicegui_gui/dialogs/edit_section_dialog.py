@@ -3,13 +3,13 @@ from OTAnalytics.application.resources.resource_manager import (
     EditFlowDialogKeys,
     ResourceManager,
 )
-from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
+from OTAnalytics.domain.geometry import RelativeOffsetCoordinate, X, Y
 from OTAnalytics.domain.section import NAME, RELATIVE_OFFSET_COORDINATES
 from OTAnalytics.domain.types import EventType
 from OTAnalytics.plugin_ui.customtkinter_gui.toplevel_sections import (
     NoUniqueNameException,
 )
-from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_slider_form import OffsetSliderForm
+from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_form import OffsetForm
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.dialog import BaseDialog
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.forms import FormFieldText
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.validation import ERROR_MSG_REQUIRED
@@ -48,7 +48,24 @@ class EditSectionDialog(BaseDialog):
             },
             marker=MARKER_NAME,
         )
-        self._offset = OffsetSliderForm(self.resource_manager)
+        self._offset = OffsetForm(
+            self.resource_manager,
+            initial_offset=self._initial_offset(section_offset, input_values),
+        )
+
+    @staticmethod
+    def _initial_offset(
+        section_offset: RelativeOffsetCoordinate, input_values: dict | None
+    ) -> RelativeOffsetCoordinate:
+        """An edited section keeps its own offset, a new one starts with the given."""
+        if input_values is None:
+            return section_offset
+        enter_offset = input_values.get(RELATIVE_OFFSET_COORDINATES, {}).get(
+            EventType.SECTION_ENTER.serialize()
+        )
+        if enter_offset is None:
+            return section_offset
+        return RelativeOffsetCoordinate(x=enter_offset[X], y=enter_offset[Y])
 
     def build_content(self) -> None:
         self._name.build()
