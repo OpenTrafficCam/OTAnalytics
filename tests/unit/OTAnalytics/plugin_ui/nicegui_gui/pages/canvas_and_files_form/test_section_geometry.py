@@ -6,14 +6,31 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.canvas_and_files_form.section_geome
     delete_knob,
     has_enough_knobs,
     insert_knob,
+    insert_knob_at_segment,
+    is_in_ring,
     minimum_knob_count,
     open_area,
-    shift_knob_backward,
-    shift_knob_forward,
+    shift_knob,
+    shift_target_index,
 )
 
 LINE = [(0, 0), (10, 0), (20, 0)]
 SQUARE = [(0, 0), (10, 0), (10, 10), (0, 10)]
+
+
+class TestInsertKnobAtSegment:
+    def test_inserts_knob_at_midpoint(self) -> None:
+        assert insert_knob_at_segment(LINE, 1, is_area_section=False) == (
+            [(0, 0), (10, 0), (15, 0), (20, 0)],
+            2,
+        )
+
+    @pytest.mark.parametrize("segment", [-1, 2, 9])
+    def test_missing_segment_selects_no_knob(self, segment: int) -> None:
+        assert insert_knob_at_segment(LINE, segment, is_area_section=False) == (
+            LINE,
+            None,
+        )
 
 
 class TestMinimumKnobCount:
@@ -136,37 +153,37 @@ class TestInsertKnob:
 
 class TestShiftKnob:
     def test_shift_forward(self) -> None:
-        coordinates, index = shift_knob_forward(LINE, 0, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 0, forward=True, is_area_section=False)
 
         assert coordinates == [(10, 0), (0, 0), (20, 0)]
         assert index == 1
 
     def test_shift_forward_at_end_of_line_is_ignored(self) -> None:
-        coordinates, index = shift_knob_forward(LINE, 2, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 2, forward=True, is_area_section=False)
 
         assert coordinates == LINE
         assert index == 2
 
     def test_shift_forward_at_end_of_area_wraps_around(self) -> None:
-        coordinates, index = shift_knob_forward(SQUARE, 3, is_area_section=True)
+        coordinates, index = shift_knob(SQUARE, 3, forward=True, is_area_section=True)
 
         assert coordinates == [(0, 10), (10, 0), (10, 10), (0, 0)]
         assert index == 0
 
     def test_shift_backward(self) -> None:
-        coordinates, index = shift_knob_backward(LINE, 2, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 2, forward=False, is_area_section=False)
 
         assert coordinates == [(0, 0), (20, 0), (10, 0)]
         assert index == 1
 
     def test_shift_backward_at_start_of_line_is_ignored(self) -> None:
-        coordinates, index = shift_knob_backward(LINE, 0, is_area_section=False)
+        coordinates, index = shift_knob(LINE, 0, forward=False, is_area_section=False)
 
         assert coordinates == LINE
         assert index == 0
 
     def test_shift_backward_at_start_of_area_wraps_around(self) -> None:
-        coordinates, index = shift_knob_backward(SQUARE, 0, is_area_section=True)
+        coordinates, index = shift_knob(SQUARE, 0, forward=False, is_area_section=True)
 
         assert coordinates == [(0, 10), (10, 0), (10, 10), (0, 0)]
         assert index == 3
@@ -188,3 +205,34 @@ class TestDeleteKnob:
 
     def test_deletes_knob_of_area(self) -> None:
         assert delete_knob(SQUARE, 0, is_area_section=True) == SQUARE[1:]
+
+
+class TestShiftRing:
+    @pytest.mark.parametrize(
+        "index, forward, is_area, expected",
+        [
+            (1, True, False, 2),
+            (1, False, False, 0),
+            (0, False, False, None),
+            (2, True, False, None),
+            (0, False, True, 2),
+            (2, True, True, 0),
+            (5, True, False, None),
+        ],
+    )
+    def test_shift_target_index(
+        self, index: int, forward: bool, is_area: bool, expected: int | None
+    ) -> None:
+        assert shift_target_index(3, index, forward, is_area) == expected
+
+
+class TestRingWithGap:
+    """Halves moved outwards by 1.5, like the shift ring draws them."""
+
+    def test_ring_contains_its_halves_hole_and_gap(self) -> None:
+        for point in [(43, 0), (-43, 0), (1, 30), (0, 0), (1, 41)]:
+            assert is_in_ring((0, 0), point, 42, half_gap=1.5)
+
+    def test_ring_ends_outside_of_its_halves(self) -> None:
+        assert not is_in_ring((0, 0), (44, 0), 42, half_gap=1.5)
+        assert not is_in_ring((0, 0), (0, 43), 42, half_gap=1.5)
