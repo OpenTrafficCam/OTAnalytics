@@ -1,3 +1,5 @@
+from OTAnalytics.plugin_ui.style import COLOR_ORANGE  # noqa: F401
+
 LINE_COLOR: str = "outline"
 """Specifies the line colour.
 The given value may be any valid Tk colour.
@@ -104,7 +106,6 @@ ARROW_STYLE = {
 
 COLOR_GREEN = "green"
 COLOR_RED = "red"
-COLOR_ORANGE = "orange"
 COLOR_GRAY = "gray"
 STICKY_WEST = "W"
 ANCHOR_WEST = "w"

@@ -24,6 +24,7 @@ from OTAnalytics.adapter_ui.default_values import (
 )
 from OTAnalytics.adapter_ui.dto import DateRangeDto
 from OTAnalytics.adapter_ui.helpers import WidgetPositionProvider
+from OTAnalytics.adapter_ui.ui_exceptions import InvalidDatetimeFormatError
 from OTAnalytics.adapter_ui.view_model import ViewModel
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain.date import DateRange
@@ -59,10 +60,6 @@ OFF_VALUE = 0
 
 STATE_DISABLED = "disabled"
 STATE_NORMAL = "normal"
-
-
-class InvalidDatetimeFormatError(Exception):
-    pass
 
 
 class FrameFilter(AbstractCTkFrame, AbstractFrameFilter):
