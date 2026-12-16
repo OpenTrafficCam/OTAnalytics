@@ -45,6 +45,7 @@ class CliArguments:
     track_export: bool
     track_statistics_export: bool
     start_webui: bool = False
+    start_ctk: bool = False
     show_svz: bool = False
     file_picker_directory: str | None = None
     config_file: str | None = None

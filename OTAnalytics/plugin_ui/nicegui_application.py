@@ -71,6 +71,7 @@ from OTAnalytics.plugin_s3.s3_file_providers import (
 from OTAnalytics.plugin_s3.store import S3Store
 from OTAnalytics.plugin_s3.upload import S3Upload
 from OTAnalytics.plugin_ui.gui_application import OtAnalyticsGuiApplicationStarter
+from OTAnalytics.plugin_ui.nicegui_gui.native_ui_factory import NativeUiFactory
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.progressbar import (
     NiceguiProgressbarBuilder,
 )
@@ -219,6 +220,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             layout_components=NiceguiLayoutComponents(self.header_bar),
             hostname=DEFAULT_HOSTNAME,
             port=DEFAULT_PORT,
+            native=not self.run_config.start_webui,
         )
 
     def preload_project(self) -> None:
@@ -563,7 +565,8 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
 
     @cached_property
     def ui_factory(self) -> UiFactory:
-        return NiceGuiUiFactory(
+        factory = NiceGuiUiFactory if self.run_config.start_webui else NativeUiFactory
+        return factory(
             self.resource_manager,
             get_count_intervals=self.get_count_intervals_of_current_analysis_config,
             get_counting_event=self.get_counting_event_of_current_analysis_config,

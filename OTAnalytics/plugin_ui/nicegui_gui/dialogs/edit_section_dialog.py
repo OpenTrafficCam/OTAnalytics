@@ -1,3 +1,4 @@
+from OTAnalytics.adapter_ui.ui_exceptions import NoUniqueNameException
 from OTAnalytics.adapter_ui.view_model import ViewModel
 from OTAnalytics.application.resources.resource_manager import (
     EditFlowDialogKeys,
@@ -6,9 +7,6 @@ from OTAnalytics.application.resources.resource_manager import (
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate, X, Y
 from OTAnalytics.domain.section import NAME, RELATIVE_OFFSET_COORDINATES
 from OTAnalytics.domain.types import EventType
-from OTAnalytics.plugin_ui.customtkinter_gui.toplevel_sections import (
-    NoUniqueNameException,
-)
 from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_form import OffsetForm
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.dialog import BaseDialog
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.forms import FormFieldText

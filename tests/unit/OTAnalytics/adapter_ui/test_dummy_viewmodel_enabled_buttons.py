@@ -151,6 +151,45 @@ class TestVideoControlButtons:
         assert last_video_control_enabled(given) is False
 
 
+class TestVideoControlFrameIntroduction:
+    """A frame introduced after the videos are loaded gets their state at once.
+
+    The NiceGUI page builds its buttons only when a browser asks for it, which
+    can be long after the videos were loaded.
+    """
+
+    def test_enabled_with_a_video(self) -> None:
+        """#Requirement https://openproject.platomo.de/wp/10710"""
+        given = setup_with_video(create_given())
+        target = create_target(given)
+        frame = Mock(spec=AbstractFrame)
+
+        target.set_video_control_frame(frame)
+
+        frame.set_enabled_general_buttons.assert_called_once_with(True)
+
+    def test_disabled_without_video_or_orthophoto(self) -> None:
+        """#Requirement https://openproject.platomo.de/wp/10710"""
+        given = create_given()
+        target = create_target(given)
+        frame = Mock(spec=AbstractFrame)
+
+        target.set_video_control_frame(frame)
+
+        frame.set_enabled_general_buttons.assert_called_once_with(False)
+
+    def test_disabled_while_an_action_runs(self) -> None:
+        """#Requirement https://openproject.platomo.de/wp/10710"""
+        given = setup_with_video(create_given())
+        given.application.action_state.action_running.get.return_value = True
+        target = create_target(given)
+        frame = Mock(spec=AbstractFrame)
+
+        target.set_video_control_frame(frame)
+
+        frame.set_enabled_general_buttons.assert_called_once_with(False)
+
+
 class TestSectionOffsetButton:
     def test_disabled_without_selected_section(self) -> None:
         given = create_given()

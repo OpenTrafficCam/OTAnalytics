@@ -34,9 +34,11 @@ from OTAnalytics.plugin_s3.s3_file_providers import (
 from OTAnalytics.plugin_ui.nicegui_application import (
     OtAnalyticsNiceGuiApplicationStarter,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.native_ui_factory import NativeUiFactory
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.progressbar import (
     NiceguiProgressbarBuilder,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.ui_factory import NiceGuiUiFactory
 
 
 @pytest.fixture
@@ -77,6 +79,20 @@ class TestOtAnalyticsNiceGuiApplicationStarter:
         target = OtAnalyticsNiceGuiApplicationStarter(Mock(spec=RunConfiguration))
 
         assert isinstance(target.progressbar_builder, NiceguiProgressbarBuilder)
+
+
+class TestUiFactory:
+    def test_native_mode_uses_os_file_dialogs(self) -> None:
+        given = create_given()
+        given.run_config.start_webui = False
+
+        assert isinstance(create_target(given).ui_factory, NativeUiFactory)
+
+    def test_browser_mode_uses_in_page_file_dialogs(self) -> None:
+        given = create_given()
+        given.run_config.start_webui = True
+
+        assert type(create_target(given).ui_factory) is NiceGuiUiFactory
 
 
 class TestTrackPlotterFactory:

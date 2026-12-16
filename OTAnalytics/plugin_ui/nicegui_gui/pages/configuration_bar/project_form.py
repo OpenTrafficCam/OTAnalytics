@@ -15,13 +15,13 @@ from OTAnalytics.application.resources.resource_manager import (
     ProjectKeys,
     ResourceManager,
 )
-from OTAnalytics.plugin_ui.customtkinter_gui.style import COLOR_ORANGE
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.button_form import ButtonForm
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.forms import (
     DateTimeForm,
     FormFieldText,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.test_constants import TEST_ID
+from OTAnalytics.plugin_ui.style import COLOR_ORANGE
 
 MARKER_PROJECT_NAME = "marker-project-name"
 MARKER_PROJECT_NEW = "marker-project-new"

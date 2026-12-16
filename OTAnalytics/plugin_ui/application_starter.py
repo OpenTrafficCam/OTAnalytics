@@ -35,7 +35,6 @@ from OTAnalytics.plugin_ui.base_application import (
     create_video_parser,
     create_videos_metadata,
 )
-from OTAnalytics.plugin_ui.ctk_application import OtAnalyticsCtkApplicationStarter
 from OTAnalytics.plugin_ui.nicegui_application import (
     OtAnalyticsNiceGuiApplicationStarter,
 )
@@ -61,10 +60,26 @@ class ApplicationStarter:
 
             except CliParseError as e:
                 logger().exception(e, exc_info=True)
-        elif self.run_config.start_webui:
-            OtAnalyticsNiceGuiApplicationStarter(self.run_config).start()
+        elif self.run_config.start_ctk:
+            self._start_ctk()
         else:
+            OtAnalyticsNiceGuiApplicationStarter(self.run_config).start()
+
+    def _start_ctk(self) -> None:
+        """Start the legacy customtkinter GUI, an optional extra."""
+        try:
+            from OTAnalytics.plugin_ui.ctk_application import (
+                OtAnalyticsCtkApplicationStarter,
+            )
+
             OtAnalyticsCtkApplicationStarter(self.run_config).start()
+        except ModuleNotFoundError as cause:
+            if cause.name != "customtkinter":
+                raise
+            logger().error(
+                "The customtkinter GUI is not installed. "
+                'Install it with: uv pip install ".[ctk]"'
+            )
 
     @cached_property
     def run_config(self) -> RunConfiguration:

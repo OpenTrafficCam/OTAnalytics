@@ -29,14 +29,21 @@ class ArgparseCliParser(CliParser):
         self._parser.add_argument(
             "--cli",
             action="store_true",
-            help="Start OTAnalytics CLI. If omitted OTAnalytics GUI will be started.",
+            help="Start OTAnalytics CLI. "
+            "If omitted OTAnalytics GUI will be started in a native window.",
             required=False,
         )
-        self._parser.add_argument(
+        ui_group = self._parser.add_mutually_exclusive_group()
+        ui_group.add_argument(
             "--webui",
             action="store_true",
-            help="Start OTAnalytics WebUI. "
-            "If omitted OTAnalytics tkinter GUI will be started.",
+            help="Start OTAnalytics in browser mode.",
+            required=False,
+        )
+        ui_group.add_argument(
+            "--ctk",
+            action="store_true",
+            help="Start the legacy customtkinter GUI (requires the 'ctk' extra).",
             required=False,
         )
         self._parser.add_argument(
@@ -206,6 +213,7 @@ class ArgparseCliParser(CliParser):
         return CliArguments(
             start_cli=args.cli,
             start_webui=args.webui,
+            start_ctk=args.ctk,
             cli_mode=args.cli_mode,
             debug=args.debug,
             logfile_overwrite=args.logfile_overwrite,
