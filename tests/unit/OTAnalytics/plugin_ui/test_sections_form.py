@@ -11,7 +11,6 @@ from OTAnalytics.application.resources.resource_manager import ResourceManager
 from OTAnalytics.application.state import SectionState
 from OTAnalytics.domain.section import SectionType
 from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.sections_form import (  # noqa
-    MARKER_BUTTON_ADD_AREA,
     MARKER_BUTTON_ADD_LINE,
     MARKER_BUTTON_EDIT,
     MARKER_BUTTON_PROPERTIES,
@@ -90,7 +89,6 @@ class TestSectionsForm:
 
         # Check that all buttons are visible
         await user.should_see(marker=MARKER_BUTTON_ADD_LINE)
-        await user.should_see(marker=MARKER_BUTTON_ADD_AREA)
         await user.should_see(marker=MARKER_BUTTON_EDIT)
         await user.should_see(marker=MARKER_BUTTON_PROPERTIES)
         await user.should_see(marker=MARKER_BUTTON_REMOVE)
@@ -116,28 +114,6 @@ class TestSectionsForm:
 
         # Verify that the viewmodel method was called
         viewmodel.add_line_section.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_add_area_section_button_calls_viewmodel(
-        self,
-        user: User,
-        sections_form: SectionsForm,
-        viewmodel: Mock,
-        resource_manager: ResourceManager,
-    ) -> None:
-        """Test that clicking the add area section button calls the viewmodel method."""
-
-        @ui.page(ENDPOINT_NAME)
-        def page() -> None:
-            sections_form.build()
-
-        await user.open(ENDPOINT_NAME)
-
-        # Click the add area section button
-        user.find(marker=MARKER_BUTTON_ADD_AREA).click()
-
-        # Verify that the viewmodel method was called
-        viewmodel.add_area_section.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_edit_section_button_calls_viewmodel(
@@ -284,7 +260,6 @@ class TestSectionsForm:
 
         for marker in [
             MARKER_BUTTON_ADD_LINE,
-            MARKER_BUTTON_ADD_AREA,
             MARKER_BUTTON_EDIT,
             MARKER_BUTTON_PROPERTIES,
             MARKER_BUTTON_REMOVE,
