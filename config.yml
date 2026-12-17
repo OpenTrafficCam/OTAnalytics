@@ -2,6 +2,19 @@ base_files:
   - "LICENSE"
   - "README.md"
   - "pyproject.toml"
+  # The build collects only the .py files of the package. List every other
+  # package file here, or the release will miss it.
+  - "OTAnalytics/assets/OpenTrafficCam_800.png"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/otanalytics.css"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/LICENSE-roboto-mono.txt"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/OFL-amatic-sc.txt"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/OFL-open-sans.txt"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/README.md"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/amatic-sc-latin-700-normal.woff2"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/open-sans-latin-400-normal.woff2"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/open-sans-latin-600-normal.woff2"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/open-sans-latin-700-normal.woff2"
+  - "OTAnalytics/plugin_ui/nicegui_gui/nicegui/theme/fonts/roboto-mono-latin-400-normal.woff2"
 configurations:
   - package_path: OTAnalytics
     files:
