@@ -48,6 +48,12 @@ class TestValidateTransferMode:
             validate_transfer_mode(TransferMode.S3, start_webui=False)
 
 
+class TestS3ErrorMessage:
+    def test_s3_error_mentions_browser_mode(self) -> None:
+        with pytest.raises(UnsupportedTransferModeError, match="browser mode"):
+            validate_transfer_mode(TransferMode.S3, start_webui=False)
+
+
 class TestStartupConfigErrorHierarchy:
     @pytest.mark.parametrize(
         "error",

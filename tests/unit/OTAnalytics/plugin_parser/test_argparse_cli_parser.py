@@ -1,6 +1,8 @@
 import sys
 from unittest.mock import patch
 
+import pytest
+
 from OTAnalytics.application.config import DEFAULT_TRACK_FILE_TYPE
 from OTAnalytics.application.parser.cli_parser import CliArguments, CliMode
 from OTAnalytics.plugin_parser.argparse_cli_parser import ArgparseCliParser
@@ -102,3 +104,25 @@ class TestNewExportFlags:
             args = ArgparseCliParser().parse()
 
         assert args.traffic_statistics_restore_files == ["a.csv", "b.csv"]
+
+
+class TestUiFlags:
+    def test_ctk_flag_sets_start_ctk(self) -> None:
+        with patch.object(sys, "argv", ["path", "--ctk"]):
+            args = ArgparseCliParser().parse()
+
+        assert args.start_ctk is True
+        assert args.start_webui is False
+
+    def test_no_ui_flag_starts_neither_ctk_nor_webui(self) -> None:
+        with patch.object(sys, "argv", ["path"]):
+            args = ArgparseCliParser().parse()
+
+        assert args.start_ctk is False
+        assert args.start_webui is False
+        assert args.start_cli is False
+
+    def test_webui_and_ctk_are_mutually_exclusive(self) -> None:
+        with patch.object(sys, "argv", ["path", "--webui", "--ctk"]):
+            with pytest.raises(SystemExit):
+                ArgparseCliParser().parse()

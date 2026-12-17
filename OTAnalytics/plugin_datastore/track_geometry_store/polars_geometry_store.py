@@ -7,19 +7,8 @@ import polars as pl
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import event, track
 from OTAnalytics.domain.common import DataclassValidation
-from OTAnalytics.domain.event import (
-    SECTION_ID,
-    Event,
-    EventBuilder,
-    EventDataset,
-    SectionEventBuilder,
-)
-from OTAnalytics.domain.geometry import (
-    Coordinate,
-    DirectionVector2D,
-    ImageCoordinate,
-    RelativeOffsetCoordinate,
-)
+from OTAnalytics.domain.event import SECTION_ID, EventDataset
+from OTAnalytics.domain.geometry import Coordinate, RelativeOffsetCoordinate
 from OTAnalytics.domain.georeference import GeoreferenceMetadata, pixel_to_geo
 from OTAnalytics.domain.section import Section, SectionId, SectionType
 from OTAnalytics.domain.track import (
@@ -63,6 +52,16 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     TrackIdSet,
 )
 from OTAnalytics.domain.types import EventType
+from OTAnalytics.plugin_datastore.polars_detections import detections_to_dataframe
+from OTAnalytics.plugin_datastore.polars_event_store import (
+    DIRECTION_VECTOR_X,
+    DIRECTION_VECTOR_Y,
+    EVENT_COORDINATE_X,
+    EVENT_COORDINATE_Y,
+    INTERPOLATED_EVENT_COORDINATE_X,
+    INTERPOLATED_EVENT_COORDINATE_Y,
+    PolarsEventDataset,
+)
 from OTAnalytics.plugin_datastore.polars_track_id_set import PolarsTrackIdSet
 
 MAGNITUDE = "magnitude"
@@ -96,13 +95,6 @@ NON_PARALLEL = "non_parallel"
 UA = "ua"
 UB = "ub"
 
-# Column names for events
-DIRECTION_VECTOR_X = f"{event.DIRECTION_VECTOR}_X"
-DIRECTION_VECTOR_Y = f"{event.DIRECTION_VECTOR}_Y"
-EVENT_COORDINATE_X = f"{event.EVENT_COORDINATE}_X"
-EVENT_COORDINATE_Y = f"{event.EVENT_COORDINATE}_Y"
-INTERPOLATED_EVENT_COORDINATE_X = f"{event.INTERPOLATED_EVENT_COORDINATE}_X"
-INTERPOLATED_EVENT_COORDINATE_Y = f"{event.INTERPOLATED_EVENT_COORDINATE}_Y"
 GEO_SEGMENT_COLUMNS = [START_GEO_X, START_GEO_Y, END_GEO_X, END_GEO_Y]
 
 
@@ -131,6 +123,40 @@ class Polygon(DataclassValidation):
                     f"greater equal two, but is {len(self.coordinates)}"
                 )
             )
+
+
+def tracks_to_dataframe(tracks: Iterable[Track]) -> pl.DataFrame:
+    """Convert tracks into the detection columns needed to create segments.
+
+    Detections are sorted and numbered like in a PolarsTrackDataset.
+
+    Args:
+        tracks (Iterable[Track]): tracks to convert.
+
+    Returns:
+        pl.DataFrame: detections with row id, track id, track classification,
+            video name, frame, occurrence, bounding box, and the geo coordinates
+            if any detection has them. Empty, if there are no detections.
+    """
+    data = detections_to_dataframe(tracks)
+    if data.is_empty():
+        return pl.DataFrame()
+    columns = [
+        TRACK_ID,
+        TRACK_CLASSIFICATION,
+        VIDEO_NAME,
+        FRAME,
+        OCCURRENCE,
+        X,
+        Y,
+        W,
+        H,
+    ] + [column for column in (track.GEO_X, track.GEO_Y) if column in data.columns]
+    return (
+        data.select(columns)
+        .sort(by=[TRACK_ID, OCCURRENCE, VIDEO_NAME, FRAME])
+        .with_row_index(ROW_ID)
+    )
 
 
 def create_track_segments(df: pl.DataFrame) -> pl.DataFrame:
@@ -199,7 +225,7 @@ def create_track_segments(df: pl.DataFrame) -> pl.DataFrame:
 
     geo_select = [END_GEO_X, END_GEO_Y, START_GEO_X, START_GEO_Y] if has_geo else []
 
-    # Select only the required columns in the exact order that pandas produces
+    # Select only the required columns in a fixed order
     segments = segments.select(
         [
             ROW_ID,
@@ -690,64 +716,6 @@ def get_section_offset(section: Section) -> RelativeOffsetCoordinate:
     raise ValueError(f"Section {section.id} has no offset")
 
 
-class PolarsEventDataset(EventDataset):
-    def __init__(self, events: Optional[pl.DataFrame] = None) -> None:
-        if events is None:
-            self._events = pl.DataFrame()
-        else:
-            self._events = events
-
-    def __iter__(self) -> Iterator[Event]:
-        for row in self._events.iter_rows(named=True):
-            yield Event(
-                road_user_id=row[event.ROAD_USER_ID],
-                road_user_type=row[event.ROAD_USER_TYPE],
-                hostname=row[event.HOSTNAME],
-                occurrence=row[event.OCCURRENCE],
-                frame_number=row[event.FRAME_NUMBER],
-                section_id=(
-                    SectionId(row[event.SECTION_ID]) if row[event.SECTION_ID] else None
-                ),
-                event_coordinate=ImageCoordinate(
-                    row[EVENT_COORDINATE_X], row[EVENT_COORDINATE_Y]
-                ),
-                event_type=EventType.parse(row[event.EVENT_TYPE]),
-                direction_vector=DirectionVector2D(
-                    row[DIRECTION_VECTOR_X], row[DIRECTION_VECTOR_Y]
-                ),
-                video_name=row[event.VIDEO_NAME],
-                interpolated_occurrence=row[event.INTERPOLATED_OCCURRENCE],
-                interpolated_event_coordinate=ImageCoordinate(
-                    row[INTERPOLATED_EVENT_COORDINATE_X],
-                    row[INTERPOLATED_EVENT_COORDINATE_Y],
-                ),
-                geo_x=row.get(event.GEO_X),
-                geo_y=row.get(event.GEO_Y),
-            )
-
-    def __len__(self) -> int:
-        return len(self._events)
-
-    def __add__(self, other: "EventDataset") -> "EventDataset":
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def __eq__(self, other: object) -> bool:
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def extend(self, other: "EventDataset") -> None:
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def append(self, event: Event) -> None:
-        # TODO: Check to remove
-        raise NotImplementedError
-
-    def is_empty(self) -> bool:
-        return self._events.is_empty()
-
-
 class PolarsIntersectionPointsDataset(IntersectionPointsDataset):
     def __init__(self, points: Optional[pl.DataFrame] = None) -> None:
         if points is None:
@@ -776,11 +744,7 @@ class PolarsIntersectionPointsDataset(IntersectionPointsDataset):
     def __contains__(self, track_id: TrackId) -> bool:
         raise NotImplementedError
 
-    def create_events(
-        self,
-        offset: RelativeOffsetCoordinate,
-        event_builder: EventBuilder = SectionEventBuilder(),
-    ) -> EventDataset:
+    def create_events(self, offset: RelativeOffsetCoordinate) -> EventDataset:
         if self.empty:
             return PolarsEventDataset()
         events = (
@@ -967,21 +931,11 @@ class PolarsTrackGeometryDataset(TrackGeometryDataset):
         Raises:
             ValueError: If the dataset cannot be converted to polars format.
         """
-        # Try to get data from pandas dataset and convert to polars
         try:
-            if hasattr(dataset, "get_data"):
-                data = dataset.get_data()
-                # Convert pandas DataFrame to polars DataFrame
-                if isinstance(data, pl.DataFrame):
-                    polars_data = data
-                elif hasattr(data, "to_dict"):
-                    # It's a pandas DataFrame
-                    polars_data = pl.DataFrame(data.to_dict(orient="list"))
-                else:
-                    # Try direct conversion
-                    polars_data = pl.DataFrame(data)
-            else:
-                raise ValueError("Cannot extract data from the provided dataset")
+            data = getattr(dataset, "get_data", None)
+            polars_data = data() if callable(data) else None
+            if not isinstance(polars_data, pl.DataFrame):
+                polars_data = tracks_to_dataframe(dataset)
 
             segments = create_track_segments(polars_data)
             return PolarsTrackGeometryDataset(offset, segments)
@@ -1002,7 +956,7 @@ class PolarsTrackGeometryDataset(TrackGeometryDataset):
             PolarsTrackGeometryDataset: the dataset with tracks added.
         """
         # Convert tracks to DataFrame format
-        track_data = self._convert_tracks_to_dataframe(tracks)
+        track_data = tracks_to_dataframe(tracks)
         if track_data.is_empty():
             return self
 
@@ -1033,38 +987,6 @@ class PolarsTrackGeometryDataset(TrackGeometryDataset):
             combined_segments = pl.DataFrame()
 
         return PolarsTrackGeometryDataset(self._offset, combined_segments)
-
-    def _convert_tracks_to_dataframe(self, tracks: Iterable[Track]) -> pl.DataFrame:
-        """Convert tracks to DataFrame format.
-
-        Args:
-            tracks (Iterable[Track]): tracks to convert.
-
-        Returns:
-            pl.DataFrame: tracks as dataframe with TRACK_ID, OCCURRENCE, X, Y, W, H.
-        """
-        if not tracks:
-            return pl.DataFrame()
-
-        data = []
-        for current in tracks:
-            track_id = current.id.id
-            for detection in current.detections:
-                data.append(
-                    {
-                        TRACK_ID: track_id,
-                        OCCURRENCE: detection.occurrence,
-                        X: detection.x,
-                        Y: detection.y,
-                        W: detection.w,
-                        H: detection.h,
-                    }
-                )
-
-        if not data:
-            return pl.DataFrame()
-
-        return pl.DataFrame(data)
 
     def remove(self, ids: Sequence[str]) -> "PolarsTrackGeometryDataset":
         """Remove track geometries with given ids from dataset.

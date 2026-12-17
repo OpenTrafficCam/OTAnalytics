@@ -3,6 +3,11 @@ from OTAnalytics.domain.tls8plus1_classes import Tls8plus1Classes
 
 SVZ_RATE = "svz-rate"
 
+"""Decimal places the SVZ rates are given with. Detection rates are rounded to the
+same precision before comparing them to an SVZ rate, so a track whose rate rounds
+up to it, e.g. 0.8951 for cars at 0.90, needs no manual validation."""
+SVZ_RATE_PRECISION = 2
+
 SVZ_CLASSIFICATION = {
     OtcClasses.BICYCLIST: {SVZ_RATE: 0.80},
     OtcClasses.CAR: {SVZ_RATE: 0.90},

@@ -1,4 +1,5 @@
-from typing import Any, Callable, Iterable, Self
+from collections.abc import Callable
+from typing import Any, Iterable, Self
 
 from nicegui import ui
 from nicegui.elements.button import Button
@@ -22,7 +23,6 @@ from OTAnalytics.plugin_ui.utils.asyncio_helper import run_async
 BUTTON_ROW = "ota-button-row"
 MARKER_SECTION_TABLE = "marker-section-table"
 MARKER_BUTTON_ADD_LINE = "marker-section-button-add-line"
-MARKER_BUTTON_ADD_AREA = "marker-section-button-add-area"
 MARKER_BUTTON_EDIT = "marker-section-button-edit"
 MARKER_BUTTON_PROPERTIES = "marker-section-button-properties"
 MARKER_BUTTON_REMOVE = "marker-section-button-remove"
@@ -36,7 +36,6 @@ TYPE_LABELS = {
 
 
 def create_columns(resource_manager: ResourceManager) -> list[dict[str, str]]:
-
     return [
         {
             "name": NAME,
@@ -85,7 +84,6 @@ class SectionsForm(ButtonForm, AbstractTreeviewInterface):
         self._toggle = False
         self._button_edit: ui.button | None = None
         self._button_properties: ui.button | None = None
-        self._button_add_areas: ui.button | None = None
         self._button_add_line: ui.button | None = None
         self._button_remove: ui.button | None = None
         self._result: dict = {}
@@ -111,13 +109,6 @@ class SectionsForm(ButtonForm, AbstractTreeviewInterface):
                 SectionKeys.BUTTON_ADD_LINE,
                 self._viewmodel.add_line_section,
                 MARKER_BUTTON_ADD_LINE,
-                icon="add",
-            )
-            self._button_add_areas = self._button(
-                SectionKeys.BUTTON_ADD_AREA,
-                self._viewmodel.add_area_section,
-                MARKER_BUTTON_ADD_AREA,
-                secondary=True,
                 icon="add",
             )
             self._button_edit = self._button(
@@ -163,8 +154,8 @@ class SectionsForm(ButtonForm, AbstractTreeviewInterface):
         ).build()
 
     def get_add_buttons(self) -> list[Button]:
-        if self._button_add_line and self._button_add_areas:
-            return [self._button_add_line, self._button_add_areas]
+        if self._button_add_line:
+            return [self._button_add_line]
         return []
 
     def get_single_item_buttons(self) -> list[Button]:
@@ -201,13 +192,11 @@ class SectionsForm(ButtonForm, AbstractTreeviewInterface):
             self._button_add_line
             and self._button_edit
             and self._button_properties
-            and self._button_add_areas
             and self._button_remove
         ):
             self._button_add_line.disable()
             self._button_edit.disable()
             self._button_properties.disable()
-            self._button_add_areas.disable()
             self._button_remove.disable()
 
     def enable(self) -> None:
@@ -216,13 +205,11 @@ class SectionsForm(ButtonForm, AbstractTreeviewInterface):
             self._button_add_line
             and self._button_edit
             and self._button_properties
-            and self._button_add_areas
             and self._button_remove
         ):
             self._button_add_line.enable()
             self._button_edit.enable()
             self._button_properties.enable()
-            self._button_add_areas.enable()
             self._button_remove.enable()
 
     def get_position(self, offset: tuple[float, float] = (0.5, 0.5)) -> tuple[int, int]:

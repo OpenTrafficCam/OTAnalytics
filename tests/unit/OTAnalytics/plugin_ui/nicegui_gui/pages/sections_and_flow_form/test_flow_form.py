@@ -33,6 +33,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.flow_form im
     create_columns,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.test_constants import TEST_ID
+from tests.utils.event_dataset import FakeEventDataset
 from tests.utils.nicegui_table import double_click_row, wait_until_awaited
 
 ENDPOINT_NAME = "/test-flow-form-double-click"
@@ -254,7 +255,9 @@ class TestTrackCounts:
         viewmodel.get_tracks_assigned_to_each_flow.reset_mock()
         viewmodel.get_tracks_assigned_to_each_flow.return_value = {FLOW_ID: 12}
 
-        target.notify_events(EventRepositoryEvent([Mock()], []))
+        target.notify_events(
+            EventRepositoryEvent(FakeEventDataset([Mock()]), FakeEventDataset())
+        )
 
         observer.assert_called_once_with({FLOW_ID: 12})
         viewmodel.get_tracks_assigned_to_each_flow.assert_called_once_with()
@@ -336,7 +339,9 @@ class TestOutdatedAssignment:
         target = await open_flow_form(user, viewmodel, resource_manager)
         target.notify_section_changed(SECTION_ID)
 
-        target.notify_events(EventRepositoryEvent([Mock()], []))
+        target.notify_events(
+            EventRepositoryEvent(FakeEventDataset([Mock()]), FakeEventDataset())
+        )
 
         assert not target.is_outdated()
 
@@ -348,7 +353,9 @@ class TestOutdatedAssignment:
         target = await open_flow_form(user, viewmodel, resource_manager)
         target.notify_section_changed(SECTION_ID)
 
-        target.notify_events(EventRepositoryEvent([], []))
+        target.notify_events(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset())
+        )
 
         assert not target.is_outdated()
 
@@ -359,7 +366,9 @@ class TestOutdatedAssignment:
         target = await open_flow_form(user, viewmodel, resource_manager)
         target.notify_section_changed(SECTION_ID)
 
-        target.notify_events(EventRepositoryEvent([], [Mock()]))
+        target.notify_events(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset([Mock()]))
+        )
 
         assert target.is_outdated()
 

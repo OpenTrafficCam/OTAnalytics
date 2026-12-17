@@ -12,6 +12,12 @@ from OTAnalytics.adapter_ui.local_file_providers import (
 )
 from OTAnalytics.application.run_configuration import RunConfiguration
 from OTAnalytics.application.upload_otconfig import NoOtconfigUpload
+from OTAnalytics.plugin_prototypes.track_visualization.backends.array_track_plotter import (  # noqa
+    ArrayTrackPlotterFactory,
+)
+from OTAnalytics.plugin_prototypes.track_visualization.backends.opencv_renderer import (
+    OpenCvRenderer,
+)
 from OTAnalytics.plugin_s3.config.env_vars import (
     ENV_DATA_TRANSFER_MODE,
     ENV_S3_ACCESS_KEY,
@@ -28,9 +34,11 @@ from OTAnalytics.plugin_s3.s3_file_providers import (
 from OTAnalytics.plugin_ui.nicegui_application import (
     OtAnalyticsNiceGuiApplicationStarter,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.native_ui_factory import NativeUiFactory
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.progressbar import (
     NiceguiProgressbarBuilder,
 )
+from OTAnalytics.plugin_ui.nicegui_gui.ui_factory import NiceGuiUiFactory
 
 
 @pytest.fixture
@@ -71,6 +79,53 @@ class TestOtAnalyticsNiceGuiApplicationStarter:
         target = OtAnalyticsNiceGuiApplicationStarter(Mock(spec=RunConfiguration))
 
         assert isinstance(target.progressbar_builder, NiceguiProgressbarBuilder)
+
+
+class TestUiFactory:
+    def test_native_mode_uses_os_file_dialogs(self) -> None:
+        given = create_given()
+        given.run_config.start_webui = False
+
+        assert isinstance(create_target(given).ui_factory, NativeUiFactory)
+
+    def test_browser_mode_uses_in_page_file_dialogs(self) -> None:
+        given = create_given()
+        given.run_config.start_webui = True
+
+        assert type(create_target(given).ui_factory) is NiceGuiUiFactory
+
+
+class TestTrackPlotterFactory:
+    def test_renders_with_opencv(self) -> None:
+        target = create_target(create_given())
+        target.__dict__["track_image_factory"] = Mock()
+
+        factory = target.track_plotter_factory
+
+        assert isinstance(factory, ArrayTrackPlotterFactory)
+        assert isinstance(factory._renderer, OpenCvRenderer)
+
+    def test_visualization_uses_the_configured_track_plotter_factory(self) -> None:
+        target = create_target(create_given())
+        track_plotter_factory = Mock()
+        target.__dict__["track_plotter_factory"] = track_plotter_factory
+        for dependency in (
+            "datastore",
+            "intersection_repository",
+            "track_view_state",
+            "videos_metadata",
+            "section_state",
+            "color_palette_provider",
+            "progressbar_builder",
+            "track_image_factory",
+            "track_id_set_factory",
+            "current_orthophoto_image",
+        ):
+            target.__dict__[dependency] = Mock()
+
+        builder = target.visualization_builder
+
+        assert builder._track_plotter_factory is track_plotter_factory
 
 
 class TestUserSourceLifecycle:
@@ -194,30 +249,6 @@ class TestConfigurationBarObservers:
         repositories["event_repository"].register_observer.assert_called_once_with(
             configuration_bar.notify_events
         )
-
-
-class TestVisualization:
-    def test_track_image_has_no_class_legend(self) -> None:
-        """The class legend on the canvas replaces the one in the track image."""
-        target = create_target(create_given())
-        for name in (
-            "datastore",
-            "intersection_repository",
-            "track_view_state",
-            "videos_metadata",
-            "section_state",
-            "color_palette_provider",
-            "progressbar_builder",
-            "track_image_factory",
-            "track_id_set_factory",
-            "current_orthophoto_image",
-        ):
-            target.__dict__[name] = Mock()
-
-        builder = target.visualization_builder
-
-        assert builder._enable_single_legend is False
-        assert builder._enable_multi_legend is False
 
 
 @dataclass

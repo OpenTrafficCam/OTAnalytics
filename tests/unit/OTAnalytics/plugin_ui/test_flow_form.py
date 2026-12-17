@@ -23,6 +23,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.pages.sections_and_flow_form.flow_form im
     create_columns,
     map_to_ui,
 )
+from tests.utils.event_dataset import FakeEventDataset
 
 # Constants for testing
 ENDPOINT_NAME = "/test-flow-form"
@@ -305,7 +306,9 @@ class TestFlowFormTrackCount:
             FLOW_ID_2: 9,
         }
 
-        flow_form.notify_events(EventRepositoryEvent([], []))
+        flow_form.notify_events(
+            EventRepositoryEvent(FakeEventDataset(), FakeEventDataset())
+        )
 
         counts = [row[COLUMN_TRACKS_ASSIGNED] for row in flow_form._flow_table._rows]
         assert counts == [1, 9]

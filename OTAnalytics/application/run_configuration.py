@@ -1,7 +1,8 @@
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Sequence
 
 from OTAnalytics.application.analysis.traffic_counting_specification import (
     CountingEvent,
@@ -73,6 +74,10 @@ class RunConfiguration(OtConfigDefaultValueProvider):
     @property
     def start_webui(self) -> bool:
         return self._cli_args.start_webui
+
+    @property
+    def start_ctk(self) -> bool:
+        return self._cli_args.start_ctk
 
     @property
     def cli_bulk_mode(self) -> bool:

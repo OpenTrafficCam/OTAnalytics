@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import Mock
 
-import pandas
-from pandas.testing import assert_frame_equal
+import polars as pl
+from polars.testing import assert_frame_equal
 
 from OTAnalytics.application.config import CONTEXT_FILE_TYPE_TRACKS
 from OTAnalytics.application.export_formats.export_mode import OVERWRITE
@@ -12,15 +12,19 @@ from OTAnalytics.application.use_cases.track_export import (
     TrackExportSpecification,
     TrackFileFormat,
 )
-from OTAnalytics.domain import track
-from OTAnalytics.domain.track_dataset.track_dataset import TRACK_GEOMETRY_FACTORY
 from OTAnalytics.domain.track_repository import TrackRepository
-from OTAnalytics.plugin_datastore.track_store import PandasTrackDataset
+from OTAnalytics.plugin_datastore.polars_track_store import (
+    PolarsTrackDataset,
+    drop_row_id,
+)
+from OTAnalytics.plugin_datastore.track_geometry_store.polars_geometry_store import (
+    PolarsTrackGeometryDataset,
+)
 from OTAnalytics.plugin_parser.track_export import CsvTrackExport
 from OTAnalytics.plugin_track_export.csv.track_dataset_writer import (
     ResolvingTrackDatasetCsvWriter,
 )
-from OTAnalytics.plugin_track_export.csv.writers.pandas import set_column_order
+from OTAnalytics.plugin_track_export.csv.writers.polars import set_column_order_polars
 from tests.utils.builders.track_builder import TrackBuilder, append_sample_data
 
 
@@ -28,7 +32,6 @@ class TestCsvTrackExport:
     def test_export(
         self,
         track_builder: TrackBuilder,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
         test_data_tmp_dir: Path,
     ) -> None:
         mock_tracks_metadata = Mock(spec=TracksMetadata)
@@ -37,9 +40,9 @@ class TestCsvTrackExport:
         mock_videos_metadata.to_dict.return_value = {"videos": "metadata"}
         track_builder = append_sample_data(track_builder)
         track_repository = Mock(spec=TrackRepository)
-        track_dataset = PandasTrackDataset.from_list(
+        track_dataset = PolarsTrackDataset.from_list(
             tracks=[track_builder.build_track()],
-            track_geometry_factory=track_geometry_factory,
+            track_geometry_factory=PolarsTrackGeometryDataset.from_track_dataset,
         )
         track_repository.get_all.return_value = track_dataset
         use_case = CsvTrackExport(
@@ -56,19 +59,13 @@ class TestCsvTrackExport:
 
         use_case.export(specification=specification)
 
-        actual = pandas.read_csv(
-            actual_file,
-            dtype={track.TRACK_ID: str, track.ORIGINAL_TRACK_ID: str},
-            parse_dates=[track.OCCURRENCE],
-        )
-        expected = set_column_order(track_dataset.get_data().reset_index())
-        assert sorted(actual.columns.tolist()) == sorted(expected.columns.tolist())
+        expected = set_column_order_polars(drop_row_id(track_dataset.get_data()))
+        actual = pl.read_csv(actual_file, schema=expected.schema)
         assert_frame_equal(actual, expected)
 
     def test_export_preserves_filename_stem_with_multiple_dots(
         self,
         track_builder: TrackBuilder,
-        track_geometry_factory: TRACK_GEOMETRY_FACTORY,
         test_data_tmp_dir: Path,
     ) -> None:
         """Regression test for OP#9548.
@@ -83,9 +80,9 @@ class TestCsvTrackExport:
         mock_videos_metadata.to_dict.return_value = {"videos": "metadata"}
         track_builder = append_sample_data(track_builder)
         track_repository = Mock(spec=TrackRepository)
-        track_dataset = PandasTrackDataset.from_list(
+        track_dataset = PolarsTrackDataset.from_list(
             tracks=[track_builder.build_track()],
-            track_geometry_factory=track_geometry_factory,
+            track_geometry_factory=PolarsTrackGeometryDataset.from_track_dataset,
         )
         track_repository.get_all.return_value = track_dataset
         use_case = CsvTrackExport(

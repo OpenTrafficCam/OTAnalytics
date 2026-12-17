@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 
-from pandas import DataFrame
+import polars as pl
 
 from OTAnalytics.domain.track import TRACK_CLASSIFICATION, TRACK_ID, Detection, Track
 from OTAnalytics.domain.track_dataset.track_dataset import (
@@ -16,16 +16,16 @@ from OTAnalytics.domain.track_dataset.track_dataset import (
     START_Y,
     TrackSegmentDataset,
 )
+from OTAnalytics.plugin_datastore.polars_track_store import PolarsTrackSegmentDataset
 from OTAnalytics.plugin_datastore.python_track_store import (
     PythonTrackPoint,
     PythonTrackSegment,
     PythonTrackSegmentDataset,
 )
-from OTAnalytics.plugin_datastore.track_store import PandasTrackSegmentDataset
 
 PYTHON = "PYTHON"
-PANDAS = "PANDAS"
-IMPLEMENTATIONS = [PYTHON, PANDAS]
+POLARS = "POLARS"
+IMPLEMENTATIONS = [PYTHON, POLARS]
 
 
 class TrackSegmentDatasetBuilder(ABC):
@@ -67,7 +67,7 @@ class TrackSegmentDatasetBuilder(ABC):
         return dataset
 
 
-class PandasTrackSegmentDatasetBuilder(TrackSegmentDatasetBuilder):
+class PolarsTrackSegmentDatasetBuilder(TrackSegmentDatasetBuilder):
     def __init__(self) -> None:
         self._segments: list[dict] = []
 
@@ -94,10 +94,8 @@ class PandasTrackSegmentDatasetBuilder(TrackSegmentDatasetBuilder):
             }
         )
 
-    def _build(self) -> PandasTrackSegmentDataset:
-        dataframe = DataFrame(self._segments)
-        dataframe.set_index(TRACK_ID, inplace=True)
-        return PandasTrackSegmentDataset(dataframe)
+    def _build(self) -> PolarsTrackSegmentDataset:
+        return PolarsTrackSegmentDataset(pl.DataFrame(self._segments))
 
 
 class PythonTrackSegmentDatasetBuilder(TrackSegmentDatasetBuilder):
@@ -127,7 +125,7 @@ class TrackSegmentDatasetBuilderProvider:
     def provide(self, implementation: str) -> TrackSegmentDatasetBuilder:
         if implementation == PYTHON:
             return PythonTrackSegmentDatasetBuilder()
-        elif implementation == PANDAS:
-            return PandasTrackSegmentDatasetBuilder()
+        elif implementation == POLARS:
+            return PolarsTrackSegmentDatasetBuilder()
         else:
             raise ValueError(f"Unsupported implementation: {implementation}")
