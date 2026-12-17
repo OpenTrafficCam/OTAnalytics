@@ -90,6 +90,35 @@ On Windows:
 start_gui.cmd
 ```
 
+The GUI opens in its own native window. It needs:
+
+- Windows: the Microsoft Edge WebView2 runtime (preinstalled on Windows 11 and
+  current Windows 10).
+- Linux: a display and GTK or Qt for pywebview, see the
+  [pywebview installation guide](https://pywebview.flowrl.com/guide/installation.html).
+  Without them, OTAnalytics reports an error; start it in browser mode instead.
+
+In the native window, the file dialog for opening track files selects files
+only, not folders.
+
+#### Browser Mode
+
+Start OTAnalytics as a web server on `http://localhost:5000`. Browser mode is
+required for the S3 data transfer mode.
+
+```bash
+./start_gui.sh --webui
+```
+
+#### Legacy Desktop GUI
+
+The previous customtkinter GUI is an optional extra. Install and start it with:
+
+```bash
+uv pip install ".[ctk]"
+./start_gui.sh --ctk
+```
+
 #### Command Line Interface
 
 On Linux/macOS:

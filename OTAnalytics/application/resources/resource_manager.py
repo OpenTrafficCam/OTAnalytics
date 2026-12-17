@@ -394,13 +394,13 @@ DEFAULT_RESOURCE_MAP = {
     TrackStatisticKeys.COLUMN_NAME: "Name",
     TrackStatisticKeys.COLUMN_NUMBER: "Number",
     TrackStatisticKeys.LABEL_TRACK_STATISTIC_FORM_HEADER: "Track statistics",
-    TrackStatisticKeys.LABEL_ALL_TRACKS: "All tracks:",
-    TrackStatisticKeys.LABEL_TRACKS_INTERSECTING_NOT_ASSIGNED: "Tracks intersecting not assigned:",  # noqa
-    TrackStatisticKeys.LABEL_TRACKS_ASSIGNED_TO_FLOWS: "Tracks assigned to flows:",
-    TrackStatisticKeys.LABEL_NUMBER_OF_TRACKS_WITH_SIMULTANEOUS_SECTION_EVENTS: "Number of tracks with simultaneous section events",  # noqa
-    TrackStatisticKeys.LABEL_INSIDE_CUTTING_SECTIONS: "Inside cutting section:",
-    TrackStatisticKeys.LABEL_TRACKS_NOT_INTERSECTING_SECTIONS: "Tracks not intersecting section:",  # noqa
-    TrackStatisticKeys.LABEL_NUMBER_OF_TRACKS_TO_BE_VALIDATED: "Number of tracks to be validated:",  # noqa
+    TrackStatisticKeys.LABEL_ALL_TRACKS: "All tracks",
+    TrackStatisticKeys.LABEL_TRACKS_INTERSECTING_NOT_ASSIGNED: "Intersecting, not assigned",  # noqa
+    TrackStatisticKeys.LABEL_TRACKS_ASSIGNED_TO_FLOWS: "Assigned to flows",
+    TrackStatisticKeys.LABEL_NUMBER_OF_TRACKS_WITH_SIMULTANEOUS_SECTION_EVENTS: "Simultaneous events",  # noqa
+    TrackStatisticKeys.LABEL_INSIDE_CUTTING_SECTIONS: "inside {count}",
+    TrackStatisticKeys.LABEL_TRACKS_NOT_INTERSECTING_SECTIONS: "Not intersecting",
+    TrackStatisticKeys.LABEL_NUMBER_OF_TRACKS_TO_BE_VALIDATED: "To validate",
     TrackStatisticKeys.TABLE_TRACK_STATISTICS_TITLE: "Track Statistics",
     VisualizationFiltersKeys.LABEL_VISUALIZATION_FILTERS_FORM_HEADER: "Visualization Filters",  # noqa
     VisualizationFiltersKeys.BUTTON_FILTER_BY_DATE: "Filter by Date",

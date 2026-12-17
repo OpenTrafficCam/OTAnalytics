@@ -2,6 +2,7 @@ from typing import Any
 
 from customtkinter import CTkEntry, CTkLabel
 
+from OTAnalytics.adapter_ui.ui_exceptions import NoUniqueNameException
 from OTAnalytics.adapter_ui.view_model import ViewModel
 from OTAnalytics.application.application import CancelAddSection
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
@@ -13,10 +14,6 @@ from OTAnalytics.plugin_ui.customtkinter_gui.toplevel_template import (
     FrameContent,
     ToplevelTemplate,
 )
-
-
-class NoUniqueNameException(Exception):
-    pass
 
 
 class FrameConfigureSection(FrameContent):

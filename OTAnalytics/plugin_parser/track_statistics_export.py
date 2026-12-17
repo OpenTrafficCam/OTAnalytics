@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Iterable
 
-from pandas import DataFrame
+import polars as pl
 
 from OTAnalytics.application.export_formats.export_mode import ExportMode
 from OTAnalytics.application.logger import logger
@@ -24,7 +24,7 @@ class TrackStatisticsCsvExporter(TrackStatisticsExporter):
     def _serialize(self, dtos: dict) -> None:
         logger().info(f"Exporting track statistics to {self._outputfile}")
 
-        DataFrame([dtos]).to_csv(self._outputfile, index=False)
+        pl.DataFrame([dtos]).fill_nan(None).write_csv(self._outputfile)
 
         logger().info(f"Track statistics saved at {self._outputfile}")
 

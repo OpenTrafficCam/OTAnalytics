@@ -71,6 +71,7 @@ from OTAnalytics.plugin_s3.s3_file_providers import (
 from OTAnalytics.plugin_s3.store import S3Store
 from OTAnalytics.plugin_s3.upload import S3Upload
 from OTAnalytics.plugin_ui.gui_application import OtAnalyticsGuiApplicationStarter
+from OTAnalytics.plugin_ui.nicegui_gui.native_ui_factory import NativeUiFactory
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.progressbar import (
     NiceguiProgressbarBuilder,
 )
@@ -210,7 +211,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             workspace=self.workspace,
             visualization_filters=self.visualization_filters,
             visualization_layers=self.visualization_layers,
-            status_bar=self.track_statistic_form,
+            track_statistics=self.track_statistic_form,
             assignment_status=self.assignment_status,
         )
         self.preload_project()
@@ -219,6 +220,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             layout_components=NiceguiLayoutComponents(self.header_bar),
             hostname=DEFAULT_HOSTNAME,
             port=DEFAULT_PORT,
+            native=not self.run_config.start_webui,
         )
 
     def preload_project(self) -> None:
@@ -252,8 +254,6 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
 
     @cached_property
     def visualization_builder(self) -> VisualizationBuilder:
-        """Without a legend in the track image: the class legend on the canvas
-        shows the class colours."""
         return VisualizationBuilder(
             self.datastore,
             self.intersection_repository,
@@ -265,7 +265,7 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
             self.track_image_factory,
             self.track_id_set_factory,
             self.current_orthophoto_image.get,
-            enable_single_legend=False,
+            track_plotter_factory=self.track_plotter_factory,
         )
 
     @cached_property
@@ -565,7 +565,8 @@ class OtAnalyticsNiceGuiApplicationStarter(OtAnalyticsGuiApplicationStarter):
 
     @cached_property
     def ui_factory(self) -> UiFactory:
-        return NiceGuiUiFactory(
+        factory = NiceGuiUiFactory if self.run_config.start_webui else NativeUiFactory
+        return factory(
             self.resource_manager,
             get_count_intervals=self.get_count_intervals_of_current_analysis_config,
             get_counting_event=self.get_counting_event_of_current_analysis_config,

@@ -243,6 +243,109 @@ class TestTimeBar:
         await user.should_not_see(FILTER_BY_CLASS)
 
 
+class TestStepButtonsOnBuild:
+    async def test_build_asks_the_view_model_for_the_button_states(
+        self, user: User
+    ) -> None:
+        """Videos loaded before the page is built must not leave the buttons off.
+
+        #Requirement https://openproject.platomo.de/wp/10710
+        """
+        given = create_given()
+        target = create_target(given)
+        given.view_model.set_video_control_frame.reset_mock()
+
+        @ui.page("/test")
+        def page() -> None:
+            target.build()
+
+        await user.open("/test")
+
+        given.view_model.set_video_control_frame.assert_called_once_with(target)
+        assert len(target.get_general_buttons()) == 6
+
+
+def date_filter_checkbox(user: User) -> ui.checkbox:
+    checkbox = user.find(marker=MARKER_FILTER_BY_DATE_CHECKBOX).elements.pop()
+    assert isinstance(checkbox, ui.checkbox)
+    return checkbox
+
+
+def date_buttons_enabled(user: User) -> list[bool]:
+    buttons = [
+        user.find(marker=marker).elements.pop()
+        for marker in (
+            MARKER_FILTER_BY_DATE_BUTTON,
+            MARKER_PREV_DATE_BUTTON,
+            MARKER_NEXT_DATE_BUTTON,
+        )
+    ]
+    assert all(isinstance(button, ui.button) for button in buttons)
+    return [button.enabled for button in buttons if isinstance(button, ui.button)]
+
+
+class TestDateFilterCheckbox:
+    async def test_is_checked_when_the_view_model_enables_the_date_filter(
+        self, user: User
+    ) -> None:
+        """Stepping to the next event sets the default date filter.
+
+        #Requirement https://openproject.platomo.de/wp/10710
+        """
+        given = create_given()
+        target = await open_time_bar(user, given)
+
+        target.enable_filter_by_date_button()
+
+        assert date_filter_checkbox(user).value is True
+        given.view_model.enable_filter_track_by_date.assert_not_called()
+
+    async def test_is_unchecked_when_the_view_model_disables_the_date_filter(
+        self, user: User
+    ) -> None:
+        """
+        #Requirement https://openproject.platomo.de/wp/10710
+        """
+        given = create_given()
+        target = await open_time_bar(user, given)
+        target.enable_filter_by_date_button()
+
+        target.disable_filter_by_date_button()
+
+        assert date_filter_checkbox(user).value is False
+        given.view_model.disable_filter_track_by_date.assert_not_called()
+
+    async def test_shows_a_date_filter_enabled_before_the_page_is_built(
+        self, user: User
+    ) -> None:
+        """
+        #Requirement https://openproject.platomo.de/wp/10710
+        """
+        given = create_given()
+        target = create_target(given)
+        target.enable_filter_by_date_button()
+
+        @ui.page("/test")
+        def page() -> None:
+            target.build()
+
+        await user.open("/test")
+
+        assert date_filter_checkbox(user).value is True
+        assert date_buttons_enabled(user) == [True, True, True]
+
+    async def test_clicking_it_still_enables_the_date_filter(self, user: User) -> None:
+        """
+        #Requirement https://openproject.platomo.de/wp/10710
+        """
+        given = create_given()
+        await open_time_bar(user, given)
+
+        user.find(marker=MARKER_FILTER_BY_DATE_CHECKBOX).click()
+
+        given.view_model.enable_filter_track_by_date.assert_called_once()
+
+
 FIRST_DETECTION = datetime(2024, 5, 14, 7, 0, 0)
 LAST_DETECTION = datetime(2024, 5, 14, 8, 0, 0)
 

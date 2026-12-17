@@ -68,6 +68,7 @@
     --ota-fresh: #4d6856;
     --ota-stale-dot: #b48a2a;
     --ota-stale-text: #7a5a14;
+    --ota-warn-bg: #fdeec4;
 
     /* Fonts */
     --ota-font: "Open Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -701,13 +702,112 @@ body:has(.ota-app) {
     border-radius: 2px;
 }
 
-/* Status bar: track statistics and the assignment notice */
+/* Track statistics: a row of KPI tiles between the canvas and the time bar */
+.ota-kpis {
+    display: flex;
+    flex: none;
+    flex-wrap: nowrap;
+    gap: var(--ota-space-2);
+    width: 100%;
+}
+
+.ota-kpi {
+    display: flex;
+    flex: 1 1 0%;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: var(--ota-space-2) var(--ota-space-3);
+    border: 1px solid var(--ota-border);
+    border-radius: var(--ota-radius-lg);
+    background: var(--ota-surface);
+}
+
+.ota-kpi--share {
+    flex-grow: 1.6;
+}
+
+.ota-kpi.warn {
+    border-color: var(--ota-stale-dot);
+    background: var(--ota-warn-bg);
+}
+
+.ota-kpi-label {
+    overflow: hidden;
+    font-size: var(--ota-font-size-xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ota-text-muted);
+}
+
+.ota-kpi-value {
+    font: 700 18px/1.2 var(--ota-font-mono);
+    white-space: nowrap;
+    color: var(--ota-text);
+}
+
+.ota-kpi.warn .ota-kpi-label,
+.ota-kpi.warn .ota-kpi-value {
+    color: var(--ota-stale-text);
+}
+
+.ota-kpi-detail {
+    overflow: hidden;
+    font-size: var(--ota-font-size-xs);
+    line-height: 1.2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ota-text-muted);
+}
+
+/* Percentage and a stacked bar of assigned, unassigned and not intersecting
+   tracks. Python sets each segment's share, the stylesheet its look. */
+.ota-kpi-share {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.ota-kpi-bar {
+    display: flex;
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--ota-border-light);
+}
+
+.ota-kpi-segment {
+    flex: none;
+    width: var(--ota-kpi-share, 0%);
+}
+
+.ota-kpi-segment--assigned {
+    background: var(--ota-fresh);
+}
+
+.ota-kpi-segment--unassigned {
+    background: var(--ota-stale-dot);
+}
+
+.ota-kpi-segment--not-intersecting {
+    background: var(--ota-border-strong);
+}
+
+/* Status bar: the assignment notice */
 .ota-statusbar {
     width: 100%;
     height: var(--ota-status-height);
     flex-shrink: 0;
     flex-wrap: nowrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 22px;
     overflow: hidden;
     padding: 0 var(--ota-space-4);
@@ -715,37 +815,6 @@ body:has(.ota-app) {
     background-color: var(--ota-surface);
     font-size: var(--ota-font-size-sm);
     color: var(--ota-text-muted);
-}
-
-.ota-stats {
-    flex: 1 1 0%;
-    min-width: 0;
-    flex-wrap: nowrap;
-    align-items: baseline;
-    column-gap: 22px;
-    overflow-x: auto;
-}
-
-.ota-stats-title {
-    font-weight: 700;
-    color: var(--ota-text);
-    white-space: nowrap;
-}
-
-.ota-stat {
-    flex-wrap: nowrap;
-    align-items: baseline;
-    gap: 6px;
-}
-
-.ota-stat-label,
-.ota-stat-value {
-    white-space: nowrap;
-}
-
-.ota-stat-value {
-    font-family: var(--ota-font-mono);
-    color: var(--ota-text);
 }
 
 .ota-assignment-notice {
@@ -838,14 +907,97 @@ body:has(.ota-app) {
     font-size: var(--ota-font-size-sm);
 }
 
+/* The bounding box with the tick labelled x axis above and y axis left of it */
+.ota-offset-plot {
+    display: grid;
+    align-self: stretch;
+    grid-template-columns: 30px 1fr 14px;
+    grid-template-rows: 22px 96px 16px;
+    margin: 0 4px 0 0;
+    color: var(--ota-text-muted);
+    font-size: var(--ota-font-size-xs);
+    user-select: none;
+}
+
+.ota-offset-axis {
+    position: relative;
+}
+
+.ota-offset-tick {
+    position: absolute;
+    font-family: var(--ota-font-mono);
+    line-height: 1;
+    white-space: nowrap;
+}
+
+/* The tick mark between the label and the box */
+.ota-offset-tick::after {
+    content: "";
+    position: absolute;
+    background: var(--ota-border-strong);
+}
+
+.ota-offset-axis-x .ota-offset-tick {
+    bottom: 6px;
+    transform: translateX(-50%);
+}
+
+.ota-offset-axis-x .ota-offset-tick::after {
+    left: 50%;
+    top: 100%;
+    width: 1px;
+    height: 5px;
+}
+
+.ota-offset-axis-y .ota-offset-tick {
+    right: 6px;
+    transform: translateY(-50%);
+}
+
+.ota-offset-axis-y .ota-offset-tick::after {
+    left: 100%;
+    top: 50%;
+    width: 5px;
+    height: 1px;
+    margin-left: 1px;
+}
+
+.ota-offset-axis-title {
+    color: var(--ota-text);
+    font-weight: 700;
+}
+
+.ota-offset-axis-title-x {
+    grid-column: 3;
+    grid-row: 1;
+    place-self: end;
+    padding-bottom: 4px;
+}
+
+.ota-offset-axis-title-y {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: end;
+    padding-right: 6px;
+}
+
 .ota-offset-box {
     position: relative;
-    align-self: stretch;
-    height: 84px;
-    margin: 6px 14px;
     border: 2px dashed var(--ota-border-strong);
     border-radius: 4px;
-    background: var(--ota-hover);
+
+    /* Grid lines at the ticks, i.e. the steps the point snaps to */
+    background:
+        linear-gradient(to right, var(--ota-border) 1px, transparent 1px) 0 0 /
+            10% 100%,
+        linear-gradient(to bottom, var(--ota-border) 1px, transparent 1px) 0 0 /
+            100% 10%,
+        var(--ota-hover);
+    background-origin: padding-box;
+    cursor: crosshair;
+
+    /* Dragging must not scroll the panel on touch screens */
+    touch-action: none;
 }
 
 .ota-offset-point {
@@ -856,6 +1008,9 @@ body:has(.ota-app) {
     background: var(--ota-primary);
     box-shadow: 0 0 0 3px #fff;
     transform: translate(-50%, -50%);
+
+    /* Pointer events belong to the box, which knows the position */
+    pointer-events: none;
 }
 
 .ota-offset-row {

@@ -1,7 +1,8 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from inspect import isawaitable
 from types import SimpleNamespace
-from typing import Any, Callable, List, Literal
+from typing import Any, List, Literal
 
 from nicegui import ui
 from nicegui.elements.table import Table

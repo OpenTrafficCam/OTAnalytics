@@ -8,7 +8,7 @@ from typing import Any, Iterable, Sequence
 
 import pytest
 from PIL import Image, ImageChops  # type: ignore
-from playwright.sync_api import Error, Page, TimeoutError, expect
+from playwright.sync_api import Error, Locator, Page, TimeoutError, expect
 
 from OTAnalytics.application.config import (
     DEFAULT_TRACK_OFFSET,
@@ -41,6 +41,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.dialogs.file_chooser_dialog import (
     MARKER_FILENAME_SUFFIX,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.endpoints import ENDPOINT_MAIN_PAGE
+from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_form import MARKER_OFFSET_BOX
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.dialog import (
     MARKER_APPLY as MARKER_DIALOG_APPLY,
 )
@@ -48,6 +49,7 @@ from OTAnalytics.plugin_ui.nicegui_gui.nicegui.progressbar import (
     MARKER_PROGRESSBAR_CANCEL,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.theme.global_theme import (
+    FILE_GRID_CLASS,
     VALID_FIELD_CLASS,
 )
 from OTAnalytics.plugin_ui.nicegui_gui.pages.add_track_form.container import (
@@ -440,6 +442,36 @@ def go_to_sections_with_one_video(page: Page, rm: ResourceManager) -> None:
     open_group(page, MARKER_TAB_SECTION)
 
 
+_ENSURE_FILE_PICKER_ROW_VISIBLE_JS = """(el, part) => {
+    const api = getElement(el)?.api;
+    if (!api) return false;
+    let target = null;
+    api.forEachNodeAfterFilterAndSort((node) => {
+        const name = String(node.data?.name ?? "").replace(/<[^>]*>/g, "");
+        if (target === null && name.includes(part)) target = node;
+    });
+    if (target === null) return false;
+    api.ensureNodeVisible(target, "middle");
+    return true;
+}"""
+
+
+def _scroll_file_picker_to_row(page: Page, part: str) -> Locator:
+    """Scroll the file picker grid until the row containing the text is rendered.
+
+    AG Grid only renders the rows near the visible area. In directories with many
+    files the wanted row is not part of the DOM until the grid is scrolled to it.
+    The grid API scrolls to the row, independent of the element that scrolls.
+    """
+    grid = page.locator(f".{FILE_GRID_CLASS}").last
+    row = grid.locator(".ag-row").filter(has_text=part).first
+    try:
+        grid.evaluate(_ENSURE_FILE_PICKER_ROW_VISIBLE_JS, part)
+    except Exception as e:
+        logger.debug(f"Could not scroll the file picker to '{part}': {e}")
+    return row
+
+
 def open_part(page: Page, part: str) -> None:
     """Double-click a cell in the file picker grid matching the given text."""
     deadline = time.time() + ACCEPTANCE_TEST_WAIT_TIMEOUT
@@ -448,7 +480,7 @@ def open_part(page: Page, part: str) -> None:
         try:
             # Look for the row in the ag-grid that contains the text
             # The file picker shows folders as "<icon> <strong>foldername</strong>"
-            row = page.locator(".ag-row").filter(has_text=part).first
+            row = _scroll_file_picker_to_row(page, part)
             row.wait_for(
                 state="visible", timeout=PLAYWRIGHT_QUICK_VISIBLE_TIMEOUT_MS * 2
             )
@@ -457,12 +489,6 @@ def open_part(page: Page, part: str) -> None:
             page.wait_for_timeout(PLAYWRIGHT_POLL_INTERVAL_SLOW_MS)
             return
         except Exception as e:
-            # Try to scroll if possible
-            try:
-                last_row = page.locator(".ag-row").last
-                last_row.scroll_into_view_if_needed()
-            except Exception:
-                pass
             last_err = e
             page.wait_for_timeout(PLAYWRIGHT_POLL_INTERVAL_MS)
     if last_err:
@@ -703,6 +729,11 @@ def export_track_statistics(
     assert output_path.exists(), f"Track statistics file not created: {output_path}"
 
     return output_path
+
+
+def track_statistics_tile(page: Page, marker: str) -> Any:
+    """Return the locator of one value in the track statistics tiles."""
+    return search_for_marker_element(page, marker).first
 
 
 # ----------------------
@@ -1358,17 +1389,19 @@ def click_update_offset_button(
 
 
 def reset_track_offset(page: Page, canvas: Any, default_source: str) -> None:
-    """Reset the track offset sliders, so later steps use the default offset.
+    """Reset the track offset, so later steps use the default offset.
 
-    The default lies in the middle of both sliders. The canvas then shows the
-    image it showed with the default offset again.
+    Clicks the default offset into the bounding box of the track reference point.
+    The canvas then shows the image it showed with the default offset again.
     """
-    for slider, value in zip(
-        page.get_by_role("slider").all(),
-        (DEFAULT_TRACK_OFFSET.x, DEFAULT_TRACK_OFFSET.y),
-    ):
-        slider.click()
-        expect(slider).to_have_attribute("aria-valuenow", str(value))
+    box = page.get_by_test_id(MARKER_OFFSET_BOX)
+    box.scroll_into_view_if_needed()
+    bounds = box.bounding_box()
+    assert bounds is not None
+    page.mouse.click(
+        bounds["x"] + DEFAULT_TRACK_OFFSET.x * bounds["width"],
+        bounds["y"] + DEFAULT_TRACK_OFFSET.y * bounds["height"],
+    )
     expect(canvas.locator(":scope > img")).to_have_attribute(
         "src", default_source, timeout=TRACK_LOADING_TIMEOUT_MS
     )

@@ -1510,9 +1510,6 @@ class DummyViewModel(
         )
         self._application.create_events()
 
-        # TODO find appropriate place to trigger update of plots
-        # self._application.update_count_plots()
-
         self.notify_flows(self.get_all_flow_ids())
         start_msg_popup.update_message(message="Creating events completed")
         sleep(1)
@@ -1834,6 +1831,7 @@ class DummyViewModel(
 
     def set_video_control_frame(self, frame: AbstractFrame) -> None:
         self._frame_video_control = frame
+        self._update_enabled_video_control_buttons()
 
     def set_button_quick_save_config(
         self, button_quick_save_config: AbstractButtonQuickSaveConfig

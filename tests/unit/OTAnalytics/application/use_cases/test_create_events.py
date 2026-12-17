@@ -1,4 +1,4 @@
-from unittest.mock import Mock, call
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 
@@ -118,6 +118,25 @@ class TestCreateEvents:
 
         create_intersection_events.assert_called_once()
         create_scene_events.assert_called_once()
+
+    def test_create_events_notifies_once(self) -> None:
+        calls = MagicMock()
+        create_events = CreateEvents(
+            Mock(spec=ClearAllEvents),
+            calls.create_intersection_events,
+            calls.create_scene_events,
+            notify_once=calls.notify_once,
+        )
+
+        create_events()
+
+        assert calls.mock_calls == [
+            call.notify_once(),
+            call.notify_once().__enter__(),
+            call.create_intersection_events(),
+            call.create_scene_events(),
+            call.notify_once().__exit__(None, None, None),
+        ]
 
 
 class TestFilterOutCuttingSections:

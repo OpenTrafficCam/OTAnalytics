@@ -10,7 +10,7 @@ from OTAnalytics.application.resources.resource_manager import (
     VisualizationOffsetSliderKeys,
 )
 from OTAnalytics.domain.geometry import RelativeOffsetCoordinate
-from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_slider_form import OffsetSliderForm
+from OTAnalytics.plugin_ui.nicegui_gui.forms.offset_form import OffsetForm
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.constants import TestIdAttributes
 from OTAnalytics.plugin_ui.nicegui_gui.nicegui.elements.button_form import ButtonForm
 
@@ -25,7 +25,7 @@ class VisualizationOffSetSliderForm(AbstractFrameOffset, ButtonForm):
     ) -> None:
         self._view_model = view_model
         self._resource_manager = resource_manager
-        self._offset_slider_form = OffsetSliderForm(
+        self._offset_slider_form = OffsetForm(
             resource_manager, on_offset_change=self.on_offset_change
         )
         self.update_offset_button: ui.button | None = None
