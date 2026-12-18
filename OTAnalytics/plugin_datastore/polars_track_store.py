@@ -10,9 +10,6 @@ import polars as pl
 import shapely
 from more_itertools import batched
 from polars.dataframe.group_by import GroupBy
-from shapely.creation import prepare
-from shapely.geometry.base import BaseGeometry
-from shapely.vectorized import contains
 
 from OTAnalytics.application.logger import logger
 from OTAnalytics.domain import track
@@ -831,7 +828,7 @@ class PolarsTrackDataset(TrackDataset, PolarsDataFrameProvider):
         y_coords = (
             self._dataset[track.Y] + offset.y * self._dataset[track.H]
         ).to_numpy()
-        return contains(section_geom, x_coords, y_coords)
+        return shapely.contains_xy(section_geom, x_coords, y_coords)
 
     def _add_to_geometry_dataset(self, dataset: "PolarsTrackDataset") -> dict:
         """Add to geometry dataset - placeholder implementation."""
@@ -1272,10 +1269,8 @@ def get_rows_by_track_ids(dataframe: pl.DataFrame, track_ids: list) -> pl.DataFr
     return dataframe.filter(pl.col(LEVEL_TRACK_ID).is_in(track_ids))
 
 
-def area_section_to_shapely(section: Section) -> BaseGeometry:
-    geometry = shapely.Polygon([(c.x, c.y) for c in section.get_coordinates()])
-    prepare(geometry)
-    return geometry
+def area_section_to_shapely(section: Section) -> shapely.Polygon:
+    return shapely.Polygon([(c.x, c.y) for c in section.get_coordinates()])
 
 
 def dataset_has_geo_columns(dataset: PolarsTrackDataset) -> bool:

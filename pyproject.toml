@@ -37,7 +37,7 @@ dependencies = [
     "pywin32==312; sys_platform == 'win32'",
     "rasterio==1.5.2",
     "requests==2.33.0",
-    "shapely==2.0.7",
+    "shapely==2.2.0",
     "starlette==1.10.0",
     "tqdm==4.70.1",
     "tzdata==2026.6",
@@ -76,7 +76,7 @@ dev = [
     "types-pyyaml==6.0.12.20261113",
     "types-rasterio==1.5.2.20261122",
     "types-requests==2.33.0.20261006",
-    "types-shapely==2.1.0.20260728",
+    "types-shapely==2.2.0.20261204",
     "types-tqdm==4.70.0.20261122",
 ]
 
