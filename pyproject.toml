@@ -29,7 +29,7 @@ dependencies = [
     "ijson==3.6.0",
     "more-itertools==11.2.1",
     "nicegui[native]==4.0.0",
-    "numpy==2.3.5",
+    "numpy==2.5.5",
     "opencv-python-headless==5.1.0.95",
     "openpyxl==3.1.5",
     "pillow==13.0.0",
