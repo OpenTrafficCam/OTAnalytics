@@ -1359,7 +1359,7 @@ dev = [
     { name = "twine", specifier = "==7.0.0" },
     { name = "types-aioboto3", specifier = "==15.5.0" },
     { name = "types-aiobotocore-s3", specifier = "==2.26.0" },
-    { name = "types-openpyxl", specifier = "==3.1.5.20261017" },
+    { name = "types-openpyxl", specifier = "==3.1.5.20261204" },
     { name = "types-pywin32", marker = "sys_platform == 'win32'", specifier = "==312.0.0.20261024" },
     { name = "types-pyyaml", specifier = "==6.0.12.20261113" },
     { name = "types-rasterio", specifier = "==1.5.2.20261122" },
@@ -2421,11 +2421,11 @@ wheels = [
 
 [[package]]
 name = "types-openpyxl"
-version = "3.1.5.20261017"
+version = "3.1.5.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/af/13/ce0b36e7e29ee31ec75d6718d48d28d2d48ad319ddf4665f81c8f3a8fc95/types_openpyxl-3.1.5.20261017.tar.gz", hash = "sha256:3deb3b6279b65ab379c126df0ee1fd27500c9628edb8d9667d73f637462917dc", size = 102026, upload-time = "2026-10-17T06:20:01.431Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/aa/8c343b5712a76f89ac4384d8407ddeb3d737a7f35de0dd580c517e218bd3/types_openpyxl-3.1.5.20261204.tar.gz", hash = "sha256:bbfeee95a1bf41b3a6264f6a3ad8a1746f5094452e9cf0be7edb120a902d104d", size = 102352, upload-time = "2026-12-04T02:38:21.621Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2b/17/a091e90fde3e90eff9168354269626e210a4c3c688910d8c9176b8a08cb4/types_openpyxl-3.1.5.20261017-py3-none-any.whl", hash = "sha256:3315cfebad290cc7ade1fccaf3a46ee820b3a8e7df726ff4f18d30ab7f383d68", size = 165886, upload-time = "2026-10-17T06:19:59.944Z" },
+    { url = "https://files.pythonhosted.org/packages/93/12/25f5ae886d9c372783bbe1234ac0f8326d17038d2093f6ebc2f84462f7da/types_openpyxl-3.1.5.20261204-py3-none-any.whl", hash = "sha256:abad76f2b02bcef41d978cf148d3d09c9c20311a7a9dc8aaf49c0b2da1b58a8d", size = 166037, upload-time = "2026-12-04T02:38:20.507Z" },
 ]
 
 [[package]]
