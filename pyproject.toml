@@ -71,7 +71,7 @@ dev = [
     "twine==7.0.0",
     "types-aioboto3==15.5.0",
     "types-aiobotocore-s3==2.26.0",
-    "types-openpyxl==3.1.5.20261017",
+    "types-openpyxl==3.1.5.20261204",
     "types-pywin32==312.0.0.20261024 ; sys_platform == 'win32'",
     "types-pyyaml==6.0.12.20261113",
     "types-rasterio==1.5.2.20261122",
